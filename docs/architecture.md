@@ -1,0 +1,394 @@
+# Chain of Command: Architecture (Milestone 1)
+
+This document is the shared reference for the server and iOS tracks. The wire
+contract itself lives in [`protocol/PROTOCOL.md`](../protocol/PROTOCOL.md).
+This document explains how the pieces fit together and why. Later milestones
+(role distribution, phases, voting, swap detection, 2 m range checks) must
+extend the design described here without breaking it.
+
+Keywords **MUST**, **SHOULD** and **MAY** are used in the RFC 2119 sense.
+
+---
+
+## 1. Repository layout
+
+```
+/
+├── server/              Go module (Gin HTTP + WebSocket). Authoritative game server.
+│   ├── cmd/server/      Server entry point.
+│   ├── cmd/bots/        Bot-client CLI used for testing (#10). Not shipped in the Docker image.
+│   └── internal/        protocol, ws, room, seating, simgeo, bot, ...
+├── ios/                 Xcode project `ChainOfCommand` (Swift / SwiftUI).
+│   └── ChainOfCommand/  App sources: Models/Protocol, Networking, Ranging, Features/...
+├── protocol/            The wire contract, shared by both tracks.
+│   ├── PROTOCOL.md      Protocol v1 specification.
+│   ├── README.md        How the test suites consume the fixtures.
+│   └── fixtures/        One JSON file per message (and per room_state variant).
+├── docs/                Architecture and design notes (this file).
+└── docker-compose.yml   Runs the server locally (added in #2).
+```
+
+Each issue lists the paths it owns, so parallel work doesn't collide.
+`protocol/**` changes only by deliberate, reviewed protocol changes. When it
+changes, the Go and Swift fixture tests both have to pass again.
+
+---
+
+## 2. The server is authoritative
+
+Every phone has its own view of the world: its own UWB distances, its own
+clock, its own taps. If clients updated shared state independently, phones
+would disagree about the seating order, the phase and who is host. So:
+
+- **Clients send intents.** Examples: "start the game", "swap these two
+  seats", "here are my measured distances". An intent is a request. The server
+  validates it and may reject it with an `error`.
+- **The server owns all shared state.** It applies valid intents, and after
+  **every** state change it broadcasts a **full `room_state` snapshot** to
+  every player in the room.
+- **Snapshots carry a monotonically increasing `version`.** `version` starts at
+  `1` when the room is created and increases by exactly one per state change.
+  A client keeps the highest version it has seen for its current room and
+  **MUST** discard any snapshot with a version ≤ that value.
+- **Clients never mutate shared state locally.** The UI is a pure function of
+  the latest snapshot plus purely local UI state (text fields, sheets,
+  in-progress gestures). The **only** exception is the host's own in-progress
+  seating gestures (rotation drag, dot drag in #18). These are drawn
+  optimistically while the finger is down, then reconciled with the next
+  snapshot once the gesture ends.
+- Full snapshots, not diffs: rooms are small (≤ 10 players, a few KB), so the
+  simplicity of "replace everything" is worth more than the bandwidth.
+  Snapshots also make recovery from a dropped message trivial.
+
+This also answers the "which device is ground truth" question in
+`Milestones.md`: **no device is**. Every device reports raw measurements and the
+server computes the single answer (see §6).
+
+---
+
+## 3. Transport
+
+- One WebSocket per client at **`GET /ws`**, using text frames that carry
+  UTF-8 JSON. Each frame holds exactly one message envelope.
+- Envelope: `{"type": string, "requestId"?: string, "payload": object}`. See
+  PROTOCOL.md §2.
+- The socket's lifetime is independent of room membership. A client connects
+  once, then creates or joins a room. If the room closes (for example, the host
+  left) the client stays connected and may create or join another room on the
+  same socket.
+- Keep-alive: the server sends WebSocket pings every 20 s, and the iOS client
+  also pings every 20 s. A dead connection counts as a disconnect (§9).
+- Maximum frame size is 64 KB. Each connection has a bounded outbound buffer
+  (about 32 messages). A client that stops reading is disconnected rather than
+  allowed to block its room.
+- No authentication in M1. `sessionToken` is issued on join but not used until
+  reconnect support lands in Milestone 3.
+
+---
+
+## 4. Server concurrency model: one actor per room
+
+```
+ WebSocket conns ──► ws read loops ──► room.Manager ──► Room actor (goroutine)
+                                          │                │  owns ALL room state
+                                          │                │  processes one command at a time
+ timers (ready / detection timeout) ──────┴──► same channel┘
+ Room actor ──► conn.Send (non-blocking, per-connection write goroutine)
+```
+
+- Each room is an **actor**: a single goroutine that reads commands from a
+  channel and processes them one at a time. **Nothing outside the room's
+  goroutine reads or writes room state.**
+- Inbound messages, disconnects and **timer expirations** all become commands
+  on that channel. Timers never touch state directly: they post a command, and
+  the actor checks whether it is still relevant (for example, by checking
+  `attemptId`).
+- Sending is non-blocking. Each connection has its own write goroutine and
+  buffered queue (see #4).
+- The `room.Manager` maps room codes to rooms and handles create and join
+  routing. Its own map is protected separately and never holds room state.
+- This makes concurrent joins race-free by construction. Of ten simultaneous
+  joins to a room with one free slot, exactly one succeeds.
+
+---
+
+## 5. Phases
+
+- `phase` is a **string enum** in `RoomState`.
+- Milestone 1 defines only two phases: `lobby` → `seating`.
+- Milestone 2 adds more phases (for example `role_reveal`, `passive_abilities`,
+  `discussion`, `nominations`, `voting`, `swapping`), each with its own screen.
+- **All transitions are validated in one place on the server.** A transition
+  table plus a single `transitionTo(phase)` method on the room is the only code
+  allowed to change `phase` (#6). It validates the move, runs the new phase's
+  enter hook, bumps `version` and broadcasts.
+- Every client message has a set of phases in which it is valid. In any other
+  phase it is rejected with `invalid_phase`.
+- **Clients MUST decode unknown phase values without crashing.** An unknown
+  phase renders a neutral placeholder screen ("Waiting for the game…"). This
+  lets an older app sit in a room run by a newer server without crashing.
+
+### Extending the model (Milestone 2+)
+
+New features fit in without changing the envelope:
+
+1. Add the phase string(s) to the server's transition table, plus an enter
+   hook that initialises any per-phase state.
+2. Add optional per-phase sections to `RoomState`, as `seating` was added (for
+   example `round`, `timer`, `nominations`). Older clients ignore unknown
+   fields.
+3. Add new message types. Older clients ignore unknown server message types,
+   and the server rejects unknown client types with `invalid_message`.
+4. Private information (such as a player's role, or teammate names for
+   insurgents) **MUST NOT** go in the broadcast `RoomState`, because every
+   player receives it. Use a per-recipient message instead (for example a
+   future `your_role`) or a per-recipient section built when the snapshot is
+   sent.
+5. Bump `protocolVersion` only for **breaking** changes. Additive changes keep
+   version 1.
+
+---
+
+## 6. Seating model
+
+```json
+"seating": {
+  "order": ["p0", "p1", "p2", "p3"],
+  "rotationDegrees": 30,
+  "detection": { "status": "complete", "attemptId": 2, "windowMs": 4000, "missingPairs": 0 }
+}
+```
+
+- **`order`** is an array of player IDs listed **clockwise** (as seen from
+  above the table), starting at **slot 0**. It contains every player in the
+  room, including disconnected ones, who keep their seat.
+- **Game adjacency depends only on `order`.** The neighbours of `order[i]` are
+  `order[(i-1+n) % n]` (counter-clockwise neighbour) and `order[(i+1) % n]`
+  (clockwise neighbour). Milestone 2 speaking order, swaps and "next player in
+  direction X" all use `order` only.
+- **`rotationDegrees`** is a **display-only** offset in `[0, 360)`. It lets the
+  host line the on-screen circle up with the physical table. It never affects
+  game logic, but it is synced so every phone shows the host's picture.
+
+### Slot-angle convention (normative)
+
+With `n = order.length` and `rotationDegrees = R`:
+
+```
+angle(i) = R + i * 360 / n        (degrees, measured CLOCKWISE from 12 o'clock)
+```
+
+In screen coordinates (origin at top-left, y pointing **down**), with circle
+centre `(cx, cy)` and drawing radius `ρ`:
+
+```
+θ = angle(i) in radians
+x = cx + ρ * sin(θ)
+y = cy - ρ * cos(θ)
+```
+
+Examples with `n = 4`, `R = 0`: slot 0 is at the top, slot 1 on the right,
+slot 2 at the bottom and slot 3 on the left. With `R = 90`, slot 0 moves to
+the right.
+
+### Why distances fix the order only up to rotation and mirror image
+
+Detection uses only **distances** between phones (§7). Two facts follow:
+
+- **Rotation.** Distances don't say where the "start" of a circle is.
+  `[A,B,C,D]` and `[B,C,D,A]` describe the same table. This is harmless:
+  adjacency is identical, and the solver keeps a stable starting point across
+  re-detects by aligning with the previous order (#7).
+- **Mirror image.** Reflecting every position across a line changes no
+  distance at all, so a distance-only solver can't tell `[A,B,C,D]` (clockwise)
+  from `[A,D,C,B]`. The neighbours are the same, but "clockwise" and
+  "counter-clockwise" swap. That matters from Milestone 2 onward (speaking
+  order), so the host gets a **Mirror** control (`mirror_seating`, #9/#18). It
+  reverses the direction while keeping slot 0 fixed. Fixing a mirrored circle
+  with swaps would take about n/2 drags; Mirror does it in one tap.
+
+Direction data (azimuth) could in principle resolve the mirror, but it is
+unreliable with phones lying flat and needs camera assistance on recent
+iPhones, so M1 doesn't use it.
+
+---
+
+## 7. UWB detection approach
+
+### Pairing and token relay
+
+- NearbyInteraction ranges **pairwise**. Each phone creates **one `NISession`
+  per peer**, and each session has its own `NIDiscoveryToken`.
+- Tokens are exchanged **through the server** over the existing WebSocket
+  (`ni_token`). There is no MultipeerConnectivity and no Bluetooth discovery:
+  the server already knows every player and can address each token to exactly
+  one recipient. A sends B the token of *A's session dedicated to B*. The
+  server forwards it only to B, tagged `fromPlayerId: A`.
+- Tokens are opaque to the server: base64 of the
+  `NSKeyedArchiver`-serialised `NIDiscoveryToken`, capped at 4 KB.
+
+### Measuring
+
+- Each attempt has a fixed **window** (`windowMs`, in the snapshot). Each phone
+  samples `NINearbyObject.distance` per peer during the window and reports the
+  **median** per peer, together with the sample count (`ranging_report`). The
+  median absorbs the occasional multipath outlier.
+- A pair needs only **one** direction to be usable. If A measured B but B's
+  report is missing (slow, crashed, timed out), A→B alone is enough.
+- A device without UWB, or whose user denied Nearby Interaction permission,
+  reports `supported: false`. NearbyInteraction needs a running session on
+  **both** ends, so on real hardware nobody can measure that device either.
+  All of its pairs are missing, its seat is a guess, and the host fixes it by
+  dragging (`swap_seats`). Simulated backends and bots know the true geometry
+  and *do* report distances to unsupported players. That is a simulation
+  shortcut (#10 relies on it), not real-device behaviour.
+
+### Solving (server)
+
+1. **Symmetrise.** For each unordered pair {A, B}, take the mean of A→B and
+   B→A if both exist, otherwise the one that exists. A pair with neither is a
+   **missing pair** and is imputed as a large distance.
+2. **Order.** Players around a table are in convex position. For points in
+   convex position, the shortest closed tour through every point is exactly
+   the order around the hull. With n ≤ 10 the server solves this exactly
+   (Held-Karp). Full specification: #7.
+3. **Align.** Of the 2n equivalent answers (n rotations × 2 directions), the
+   server picks the one that best matches the previous `order`. A re-detect
+   that finds the same seating therefore doesn't move anyone on screen.
+
+### Attempt lifecycle (server, #8)
+
+- Entering `seating` creates `detection = {status: "pending", attemptId: 0}`.
+- Each client sends `seating_ready` when its seating screen first appears.
+  **Attempt 1 auto-starts** when every connected player is ready, or
+  `SEATING_READY_TIMEOUT_MS` after entering seating, whichever comes first.
+  This is the server-side meaning of "detection triggers once the screen
+  renders".
+- The host can start a new attempt (**Re-detect**, `start_detection`) whenever
+  no attempt is `detecting`.
+- An attempt ends **early** once every expected reporter has reported, or on
+  `DETECTION_TIMEOUT_MS`. It then becomes `complete` (new `order`, plus
+  `missingPairs`) or `failed` (`failureReason`, `order` unchanged).
+- Each attempt has a fresh `attemptId`. Any token or report tagged with an
+  older attempt is rejected with `stale_attempt`, so slow phones can't mix data
+  from different attempts.
+
+### Server configuration (defaults)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MIN_PLAYERS` | `2` | Connected players required for `start_game`. |
+| `MAX_PLAYERS` | `10` | Room capacity. The solver supports up to 12. |
+| `SEATING_READY_TIMEOUT_MS` | `5000` | Auto-start attempt 1 after this long even if not everyone is ready. |
+| `DETECTION_WINDOW_MS` | `4000` | Sampling window sent to clients as `windowMs`. |
+| `DETECTION_TIMEOUT_MS` | `12000` | Hard deadline for an attempt, measured from its start. MUST exceed `windowMs` plus time for the token exchange. |
+
+These are starting values, to be tuned during the physical-device playtest
+(#19). Clients MUST read `windowMs`, `minPlayers` and `maxPlayers` from the
+snapshot rather than hard-coding them.
+
+---
+
+## 8. Simulated geometry rule (normative)
+
+The iOS Simulator and CI have no UWB, so two components fake distances: the iOS
+`SimulatedRangingService` (#15) and the Go bot CLI (`internal/simgeo`, #10).
+Both MUST implement exactly this rule, so that a room mixing simulated phones
+and bots produces one consistent geometry.
+
+Inputs: the full set of player IDs in the room (including the local player),
+a radius `r = 0.8` m, and a noise standard deviation `σ` (default `0.05` m).
+
+1. **Sort** all player IDs in ascending order by **byte-wise comparison of
+   their UTF-8 encodings**. Server IDs are lowercase ASCII UUIDv4 strings, so
+   Go's `sort.Strings` and Swift's `sorted()` agree.
+2. The player at sorted index `k` (0-based) of `n` sits at angle
+   `φ_k = k * 360 / n` degrees, measured clockwise from 12 o'clock, on a circle
+   of radius `r`. That is, position `(x, y) = (r·sin φ_k, r·cos φ_k)` in metres
+   with y pointing toward 12 o'clock.
+3. The **true distance** between sorted indices `i` and `j` is the Euclidean
+   distance, which equals the chord length:
+   `d(i, j) = 2 · r · sin(π · |i − j| / n)`.
+4. Each **sample** is `max(0, d(i, j) + N(0, σ²))`: independent Gaussian noise
+   per sample and per direction (A→B and B→A are noised separately).
+5. A reported `distanceMeters` is the **median** of that reporter's samples for
+   the peer. The iOS simulated backend takes about 10 samples per window. Bots
+   MAY report a single sample (`sampleCount: 1`).
+6. Implementations take a seed and MUST be deterministic for a given seed.
+   Go and Swift are **not** required to produce identical random streams. Only
+   the geometry and the noise distribution must match.
+
+Worked examples with `σ = 0`, `r = 0.8`:
+
+| n | \|i−j\| = 1 | \|i−j\| = 2 | \|i−j\| = 3 |
+|---|---|---|---|
+| 4 | 1.1314 m | 1.6000 m | — |
+| 5 | 0.9405 m | 1.5217 m | — |
+| 6 | 0.8000 m | 1.3856 m | 1.6000 m |
+
+**Expected detection result:** `seating.order` equals the sorted-ID order up
+to rotation and mirror image (the `EquivalentCycles` relation from #7).
+
+A sample clamped to `0` will be dropped by the server's `(0, 20]` filter. With
+`r = 0.8` and `σ = 0.05` this never happens in practice.
+
+---
+
+## 9. Disconnects and leaving (Milestone 1)
+
+| Situation | Lobby | Seating (and later) |
+|---|---|---|
+| Non-host sends `leave_room` or disconnects | Removed from `players`, snapshot broadcast. | Stays in `players` and `seating.order` with `connected: false`, snapshot broadcast. |
+| Host sends `leave_room` or disconnects | Room closed: everyone else receives `room_closed{reason:"host_left"}`. | Same. |
+| Last player leaves | Room destroyed. | Room destroyed. |
+| Server shuts down | `room_closed{reason:"server_shutdown"}`, then sockets close. | Same. |
+
+A disconnected player can't come back in M1. A player marked
+`connected: false` is not an expected detection reporter and can't receive
+tokens. Other phones can't measure them either, since their app isn't running.
+
+Backgrounding: iOS suspends NearbyInteraction (and soon the socket) when the
+app goes to the background. In M1 a backgrounded phone simply contributes no
+data. If its socket drops, it is treated as a disconnect. The policy for
+backgrounding during a game (penalties, exploits) is a Milestone 3 decision.
+
+---
+
+## 10. Testing strategy
+
+- **Shared fixtures are the contract test.** `protocol/fixtures/` holds one
+  JSON file per message and per `room_state` variant. The Go tests (#4) and
+  the Swift tests (#11) each decode **every** fixture into their typed models,
+  re-encode it, and compare semantically. A fixture with no matching type
+  fails the build. A spec change therefore breaks both sides until both are
+  updated, and the two implementations can't drift apart. See
+  [`protocol/README.md`](../protocol/README.md).
+- **Hardware is abstracted.** All UWB access sits behind the iOS
+  `RangingService` protocol, with a NearbyInteraction backend and a simulated
+  backend (#15). `NISession` sits behind a small protocol so the
+  NearbyInteraction logic can be unit-tested with fakes. Server timers use an
+  injectable clock, so tests have no sleeps.
+- **Bots fill rooms.** `go run ./cmd/bots` (#10) joins N fake players that send
+  tokens and simulated reports using the §8 rule. One developer with one
+  simulator can then run a full lobby → seating → detection flow. The
+  server's end-to-end tests use the same `internal/bot` package.
+- **Pure logic is unit-tested in isolation:** the seating solver (#7),
+  rotation maths and throttling (#18), and median aggregation (#15).
+- **Physical devices** are needed only for final UWB verification and tuning
+  (#19).
+
+---
+
+## 11. Known Milestone 1 limitations
+
+- **No reconnect.** A dropped socket means that player is gone for this game
+  (they keep their seat as `connected: false` after the game starts).
+  `sessionToken` is reserved for this.
+- **No host migration.** If the host leaves or disconnects, the room closes for
+  everyone.
+- **No kicking**, no spectators, no rejoining after the game starts
+  (`game_in_progress`).
+- **No server-side rate limiting.** The host client throttles rotation updates
+  to at most 10 per second.
+- **Distance-only detection.** Mirror ambiguity must be resolved by the host.
+- **No persistence.** All state lives in memory and is lost on restart.

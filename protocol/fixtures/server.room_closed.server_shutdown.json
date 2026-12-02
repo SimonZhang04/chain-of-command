@@ -1,0 +1,6 @@
+{
+  "type": "room_closed",
+  "payload": {
+    "reason": "server_shutdown"
+  }
+}

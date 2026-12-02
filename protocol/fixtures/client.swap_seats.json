@@ -1,0 +1,8 @@
+{
+  "type": "swap_seats",
+  "requestId": "c-12",
+  "payload": {
+    "playerIdA": "7a1c2d3e-4f50-4a6b-9c7d-8e9f0a1b2c3d",
+    "playerIdB": "0c9d8e7f-6a5b-4c3d-a2b1-f0e9d8c7b6a5"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "type": "set_rotation",
+  "payload": {
+    "degrees": -37.5
+  }
+}

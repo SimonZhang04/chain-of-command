@@ -1,0 +1,29 @@
+{
+  "type": "room_joined",
+  "payload": {
+    "playerId": "7a1c2d3e-4f50-4a6b-9c7d-8e9f0a1b2c3d",
+    "sessionToken": "rjgYAAdOuoiuUoJXNWZM_Qczp7doAf906qawlUZmIDA",
+    "room": {
+      "code": "KXQT",
+      "version": 2,
+      "phase": "lobby",
+      "hostPlayerId": "3f2b8c1e-9a4d-4e7b-8c21-5d6f7a8b9c0d",
+      "minPlayers": 2,
+      "maxPlayers": 10,
+      "players": [
+        {
+          "id": "3f2b8c1e-9a4d-4e7b-8c21-5d6f7a8b9c0d",
+          "username": "Alice",
+          "isHost": true,
+          "connected": true
+        },
+        {
+          "id": "7a1c2d3e-4f50-4a6b-9c7d-8e9f0a1b2c3d",
+          "username": "Bob",
+          "isHost": false,
+          "connected": true
+        }
+      ]
+    }
+  }
+}

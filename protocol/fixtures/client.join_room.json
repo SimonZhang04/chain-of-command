@@ -1,0 +1,9 @@
+{
+  "type": "join_room",
+  "requestId": "c-1",
+  "payload": {
+    "protocolVersion": 1,
+    "roomCode": "kxqt",
+    "username": "Bob"
+  }
+}
