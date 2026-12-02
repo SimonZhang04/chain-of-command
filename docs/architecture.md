@@ -52,10 +52,10 @@ would disagree about the seating order, the phase and who is host. So:
   **MUST** discard any snapshot with a version ≤ that value.
 - **Clients never mutate shared state locally.** The UI is a pure function of
   the latest snapshot plus purely local UI state (text fields, sheets,
-  in-progress gestures). The **only** exception is the host's own in-progress
-  seating gestures (rotation drag, dot drag in #18). These are drawn
-  optimistically while the finger is down, then reconciled with the next
-  snapshot once the gesture ends.
+  in-progress gestures, and **each phone's own rotation of the seating
+  circle**, §6). The **only** exception is the host's in-progress drag of a
+  player's dot (#18). The dot follows the finger locally, then the next
+  snapshot decides where it ends up.
 - Full snapshots, not diffs: rooms are small (≤ 10 players, a few KB), so the
   simplicity of "replace everything" is worth more than the bandwidth.
   Snapshots also make recovery from a dropped message trivial.
@@ -92,7 +92,7 @@ server computes the single answer (see §6).
  WebSocket conns ──► ws read loops ──► room.Manager ──► Room actor (goroutine)
                                           │                │  owns ALL room state
                                           │                │  processes one command at a time
- timers (ready / detection timeout) ──────┴──► same channel┘
+ timers (detection timeout) ──────────────┴──► same channel┘
  Room actor ──► conn.Send (non-blocking, per-connection write goroutine)
 ```
 
@@ -153,26 +153,47 @@ New features fit in without changing the envelope:
 
 ```json
 "seating": {
-  "order": ["p0", "p1", "p2", "p3"],
-  "rotationDegrees": 30,
+  "order": ["host", "p1", "p2", "p3"],
+  "readyPlayerIds": ["host", "p1", "p3"],
   "detection": { "status": "complete", "attemptId": 2, "windowMs": 4000, "missingPairs": 0 }
 }
 ```
 
 - **`order`** is an array of player IDs listed **clockwise** (as seen from
-  above the table), starting at **slot 0**. It contains every player in the
-  room, including disconnected ones, who keep their seat.
+  above the table). **The host is always at index 0**, and every other position
+  is relative to the host. It contains every player in the room, including
+  disconnected ones, who keep their seat. The server re-establishes
+  `order[0] == hostPlayerId` after every change (detection, swap, mirror).
+  When the host swaps seats with someone, the whole order is rotated back so
+  the host is at index 0 again. On screen the host's dot stays put and the
+  rest of the table appears to shift around it, which is correct relative to
+  the host.
 - **Game adjacency depends only on `order`.** The neighbours of `order[i]` are
   `order[(i-1+n) % n]` (counter-clockwise neighbour) and `order[(i+1) % n]`
   (clockwise neighbour). Milestone 2 speaking order, swaps and "next player in
   direction X" all use `order` only.
-- **`rotationDegrees`** is a **display-only** offset in `[0, 360)`. It lets the
-  host line the on-screen circle up with the physical table. It never affects
-  game logic, but it is synced so every phone shows the host's picture.
+- **`readyPlayerIds`** lists the players whose seating screen has appeared
+  (`seating_ready`). The host's screen uses it to show a ready count (§7).
+
+### Rotation is local to each phone
+
+Each player can spin the circle on their own phone to line it up with how they
+see the table. This rotation (`localRotation`, in degrees) is **purely local
+UI state**: it is never sent to the server and never affects game logic.
+
+Because the host is pinned at index 0, a local rotation always means "where
+the host's seat is drawn". When a snapshot changes `order` (re-detect, swap,
+mirror), the phone keeps its `localRotation` and slots the updated positions
+in around the host, so a player's rotation is never undone by an update.
+
+Recommended default (a UI choice for #16, not part of the protocol): start
+with `localRotation` set so the player's **own** seat is drawn at the bottom
+(6 o'clock), like looking across the table from their chair. For the player at
+index `k` of `n`, that is `localRotation = 180 − k * 360 / n`.
 
 ### Slot-angle convention (normative)
 
-With `n = order.length` and `rotationDegrees = R`:
+With `n = order.length` and the phone's local rotation `R`:
 
 ```
 angle(i) = R + i * 360 / n        (degrees, measured CLOCKWISE from 12 o'clock)
@@ -187,9 +208,9 @@ x = cx + ρ * sin(θ)
 y = cy - ρ * cos(θ)
 ```
 
-Examples with `n = 4`, `R = 0`: slot 0 is at the top, slot 1 on the right,
-slot 2 at the bottom and slot 3 on the left. With `R = 90`, slot 0 moves to
-the right.
+Examples with `n = 4`, `R = 0`: the host (slot 0) is at the top, slot 1 on
+the right, slot 2 at the bottom and slot 3 on the left. With `R = 90`, the
+host moves to the right.
 
 ### Why distances fix the order only up to rotation and mirror image
 
@@ -197,14 +218,14 @@ Detection uses only **distances** between phones (§7). Two facts follow:
 
 - **Rotation.** Distances don't say where the "start" of a circle is.
   `[A,B,C,D]` and `[B,C,D,A]` describe the same table. This is harmless:
-  adjacency is identical, and the solver keeps a stable starting point across
-  re-detects by aligning with the previous order (#7).
+  adjacency is identical, and the server always rotates the result so the
+  host is at index 0.
 - **Mirror image.** Reflecting every position across a line changes no
   distance at all, so a distance-only solver can't tell `[A,B,C,D]` (clockwise)
   from `[A,D,C,B]`. The neighbours are the same, but "clockwise" and
   "counter-clockwise" swap. That matters from Milestone 2 onward (speaking
   order), so the host gets a **Mirror** control (`mirror_seating`, #9/#18). It
-  reverses the direction while keeping slot 0 fixed. Fixing a mirrored circle
+  reverses the direction while keeping slot 0 (the host) fixed. Fixing a mirrored circle
   with swaps would take about n/2 drags; Mirror does it in one tap.
 
 Direction data (azimuth) could in principle resolve the mirror, but it is
@@ -252,20 +273,24 @@ iPhones, so M1 doesn't use it.
    convex position, the shortest closed tour through every point is exactly
    the order around the hull. With n ≤ 10 the server solves this exactly
    (Held-Karp). Full specification: #7.
-3. **Align.** Of the 2n equivalent answers (n rotations × 2 directions), the
-   server picks the one that best matches the previous `order`. A re-detect
-   that finds the same seating therefore doesn't move anyone on screen.
+3. **Anchor and orient.** The server rotates the cycle so the host is at
+   index 0. Of the two remaining directions, it picks the one that best matches
+   the previous `order`, so a re-detect that finds the same seating doesn't
+   move anyone on screen.
 
 ### Attempt lifecycle (server, #8)
 
-- Entering `seating` creates `detection = {status: "pending", attemptId: 0}`.
+- Entering `seating` creates `detection = {status: "pending", attemptId: 0}`
+  and an empty `readyPlayerIds`.
 - Each client sends `seating_ready` when its seating screen first appears.
-  **Attempt 1 auto-starts** when every connected player is ready, or
-  `SEATING_READY_TIMEOUT_MS` after entering seating, whichever comes first.
-  This is the server-side meaning of "detection triggers once the screen
-  renders".
-- The host can start a new attempt (**Re-detect**, `start_detection`) whenever
-  no attempt is `detecting`.
+  The server adds the player to `readyPlayerIds` and broadcasts. **Nothing
+  starts automatically and there is no timer.** The host's screen shows how
+  many connected players are ready (for example "4/5 ready").
+- **The host starts every attempt**, the first and every re-detect, with a
+  single **Detect seats** button (`start_detection`). It is allowed whenever no
+  attempt is `detecting`, even if not everyone is ready, so one stuck phone
+  can't block the game. Any player not yet on the seating screen simply
+  contributes no data.
 - An attempt ends **early** once every expected reporter has reported, or on
   `DETECTION_TIMEOUT_MS`. It then becomes `complete` (new `order`, plus
   `missingPairs`) or `failed` (`failureReason`, `order` unchanged).
@@ -279,9 +304,8 @@ iPhones, so M1 doesn't use it.
 |---|---|---|
 | `MIN_PLAYERS` | `2` | Connected players required for `start_game`. |
 | `MAX_PLAYERS` | `10` | Room capacity. The solver supports up to 12. |
-| `SEATING_READY_TIMEOUT_MS` | `5000` | Auto-start attempt 1 after this long even if not everyone is ready. |
 | `DETECTION_WINDOW_MS` | `4000` | Sampling window sent to clients as `windowMs`. |
-| `DETECTION_TIMEOUT_MS` | `12000` | Hard deadline for an attempt, measured from its start. MUST exceed `windowMs` plus time for the token exchange. |
+| `DETECTION_TIMEOUT_MS` | `10000` | Hard deadline for an attempt, measured from its start. MUST exceed `windowMs` plus time for the token exchange. |
 
 These are starting values, to be tuned during the physical-device playtest
 (#19). Clients MUST read `windowMs`, `minPlayers` and `maxPlayers` from the
@@ -373,7 +397,7 @@ backgrounding during a game (penalties, exploits) is a Milestone 3 decision.
   simulator can then run a full lobby → seating → detection flow. The
   server's end-to-end tests use the same `internal/bot` package.
 - **Pure logic is unit-tested in isolation:** the seating solver (#7),
-  rotation maths and throttling (#18), and median aggregation (#15).
+  rotation and drag hit-testing maths (#16/#18), and median aggregation (#15).
 - **Physical devices** are needed only for final UWB verification and tuning
   (#19).
 
@@ -388,7 +412,6 @@ backgrounding during a game (penalties, exploits) is a Milestone 3 decision.
   everyone.
 - **No kicking**, no spectators, no rejoining after the game starts
   (`game_in_progress`).
-- **No server-side rate limiting.** The host client throttles rotation updates
-  to at most 10 per second.
+- **No server-side rate limiting.**
 - **Distance-only detection.** Mirror ambiguity must be resolved by the host.
 - **No persistence.** All state lives in memory and is lost on restart.

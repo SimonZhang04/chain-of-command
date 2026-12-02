@@ -78,8 +78,10 @@ All `room_state` and `room_joined` fixtures describe one imaginary room,
 | Carol | `b4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70` | 3 |
 | Dave | `0c9d8e7f-6a5b-4c3d-a2b1-f0e9d8c7b6a5` | 0 |
 
-In each fixture, `seating.order` is a permutation of `players[].id`, exactly
-one player has `isHost: true`, and that player's ID equals `hostPlayerId`.
+In each fixture, `seating.order` is a permutation of `players[].id` that starts
+with the host, `seating.readyPlayerIds` contains only room members with no
+duplicates, exactly one player has `isHost: true`, and that player's ID equals
+`hostPlayerId`.
 
 ## Changing the protocol
 

@@ -41,7 +41,10 @@
           "b4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70",
           "0c9d8e7f-6a5b-4c3d-a2b1-f0e9d8c7b6a5"
         ],
-        "rotationDegrees": 0,
+        "readyPlayerIds": [
+          "3f2b8c1e-9a4d-4e7b-8c21-5d6f7a8b9c0d",
+          "7a1c2d3e-4f50-4a6b-9c7d-8e9f0a1b2c3d"
+        ],
         "detection": {
           "status": "pending",
           "attemptId": 0,

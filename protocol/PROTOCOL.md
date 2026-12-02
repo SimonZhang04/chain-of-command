@@ -93,14 +93,17 @@ fields, new phases, new message types) keep version 1.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `order` | `[string]` | yes | Player IDs **clockwise** from slot 0. Contains every player in `players` exactly once, including disconnected players. |
-| `rotationDegrees` | number | yes | Display-only offset in `[0, 360)`. |
+| `order` | `[string]` | yes | Player IDs **clockwise**. **`order[0]` is always `hostPlayerId`.** Contains every player in `players` exactly once, including disconnected players. |
+| `readyPlayerIds` | `[string]` | yes | Players who have sent `seating_ready` this phase, in the order they became ready. Display only: used for the host's ready count. |
 | `detection` | `DetectionState` | yes | |
 
-Slot `i` of `n` is drawn at angle `rotationDegrees + i * 360 / n` degrees,
-measured **clockwise from 12 o'clock**. Screen coordinates (y down):
-`x = cx + ρ·sin θ`, `y = cy − ρ·cos θ`. Game adjacency depends only on
-`order`. See architecture §6.
+Rotation is **not** part of the protocol. Each phone keeps its own local
+rotation `R` (architecture §6), and draws slot `i` of `n` at angle
+`R + i * 360 / n` degrees, measured **clockwise from 12 o'clock**. Screen
+coordinates (y down): `x = cx + ρ·sin θ`, `y = cy − ρ·cos θ`. Because the
+host is pinned at slot 0, a phone keeps its `R` when `order` changes, and
+the updated seats slot in around the host. Game adjacency depends only on
+`order`.
 
 ### 4.4 `DetectionState`
 
@@ -118,8 +121,8 @@ Status meanings:
   `attemptId == 0`.
 - `detecting`: attempt `attemptId` is in progress. Clients exchange tokens and
   measure.
-- `complete`: attempt `attemptId` finished. `order` holds the detected (and
-  aligned) seating.
+- `complete`: attempt `attemptId` finished. `order` holds the detected
+  seating, with the host at index 0.
 - `failed`: attempt `attemptId` finished without a usable result. `order` is
   unchanged.
 
@@ -143,7 +146,7 @@ Clients MUST NOT parse it.
 
 | Code | Meaning |
 |---|---|
-| `invalid_message` | Not valid JSON, not an object, unknown `type`, missing or ill-typed field, or a field that violates a format constraint (for example token size or non-finite number). |
+| `invalid_message` | Not valid JSON, not an object, unknown `type`, missing or ill-typed field, or a field that violates a format constraint (for example token size). |
 | `unsupported_protocol_version` | `protocolVersion` in create/join is not `1`. |
 | `invalid_username` | Username fails §6 validation. |
 | `username_taken` | Another player in the room has the same username (case-insensitive). |
@@ -265,8 +268,9 @@ Create a new room with the sender as host.
 - **Preconditions:** phase `lobby`. At least `minPlayers` players have
   `connected: true`.
 - **Effect:** transitions to `seating` and initialises
-  `seating = {order: players in join order, rotationDegrees: 0, detection: {status: "pending", attemptId: 0, windowMs}}`.
-  All players receive `room_state`.
+  `seating = {order: players in join order (so the host is first), readyPlayerIds: [], detection: {status: "pending", attemptId: 0, windowMs}}`.
+  All players receive `room_state`. Detection does **not** start
+  automatically.
 - **Errors:** `not_host`, `invalid_phase`, `not_enough_players`.
 
 ### 7.5 `seating_ready` `{}`
@@ -275,19 +279,22 @@ Sent once by each client when its seating screen first appears.
 
 - **Sender:** any player.
 - **Preconditions:** phase `seating`.
-- **Effect:** marks the sender ready. This is idempotent and produces **no
-  broadcast** by itself. When every connected player is ready, or
-  `SEATING_READY_TIMEOUT_MS` after entering seating (whichever comes first),
-  the server starts attempt 1 **if no attempt has started yet**. After that,
-  `seating_ready` has no further effect.
+- **Effect:** appends the sender to `seating.readyPlayerIds` and broadcasts
+  `room_state`. If the sender is already listed, it is a no-op with no
+  broadcast. Readiness is **display only**: it never starts detection. There
+  is no auto-start and no timer.
 - **Errors:** `invalid_phase`.
 
-### 7.6 `start_detection` `{}` (Re-detect)
+### 7.6 `start_detection` `{}` (Detect seats)
+
+The host's **Detect seats** button. It starts every attempt, the first one and
+every re-detect.
 
 - **Sender:** host.
-- **Preconditions:** phase `seating`. `detection.status != "detecting"`.
-  It is valid from `pending` too, in which case it starts attempt 1 without
-  waiting for everyone to be ready.
+- **Preconditions:** phase `seating`. `detection.status != "detecting"`
+  (so it is valid from `pending`, `complete` and `failed`). It does **not**
+  require everyone to be ready. The host decides when to start, using the
+  ready count as a guide.
 - **Effect:** starts a new attempt (§8). All players receive `room_state`.
 - **Errors:** `not_host`, `invalid_phase`, `detection_in_progress`.
 
@@ -337,23 +344,7 @@ The sender's measured distances for one attempt.
 - **Errors:** `invalid_phase`, `stale_attempt` (an `attemptId` that isn't the
   current one).
 
-### 7.9 `set_rotation`
-
-| Field | Type | Required | Notes |
-|---|---|---|---|
-| `degrees` | number | yes | Any finite number. The server normalises it into `[0, 360)`: `-90 → 270`, `360 → 0`, `720.5 → 0.5`. |
-
-- **Sender:** host.
-- **Preconditions:** phase `seating`. **Allowed while detecting.**
-- **Effect:** sets `seating.rotationDegrees` and broadcasts `room_state`. If
-  the normalised value equals the current one, it is a no-op with no
-  broadcast.
-- **Rate:** the host client throttles updates during a drag to at most 10 per
-  second, plus a final value when the gesture ends (#18). The server
-  broadcasts every effective update and doesn't rate-limit in M1.
-- **Errors:** `invalid_message` (non-finite), `not_host`, `invalid_phase`.
-
-### 7.10 `swap_seats`
+### 7.9 `swap_seats`
 
 | Field | Type | Required |
 |---|---|---|
@@ -364,17 +355,20 @@ The sender's measured distances for one attempt.
 - **Preconditions:** phase `seating`. `detection.status != "detecting"`. Both
   IDs are in `seating.order`. Disconnected players may be swapped.
 - **Effect:** exchanges the two entries of `order` and leaves every other
-  index unchanged. All players receive `room_state`. If `playerIdA ==
-  playerIdB`, it is a no-op with no broadcast.
+  index unchanged. If one of them is the host, the result is then rotated so
+  the host is back at index 0. For example, swapping the host `H` with `C` in
+  `[H,B,C,D]` gives `[C,B,H,D]`, which is rotated to `[H,D,C,B]`. All players
+  receive `room_state`. If `playerIdA == playerIdB`, it is a no-op with no
+  broadcast.
 - **Errors:** `not_host`, `invalid_phase`, `detection_in_progress`,
   `unknown_player`.
 
-### 7.11 `mirror_seating` `{}`
+### 7.10 `mirror_seating` `{}`
 
 - **Sender:** host.
 - **Preconditions:** phase `seating`. `detection.status != "detecting"`.
-- **Effect:** reverses the direction of `order` and keeps index 0 fixed:
-  `[A,B,C,D] → [A,D,C,B]`. All players receive `room_state`. For `n ≤ 2` the
+- **Effect:** reverses the direction of `order` and keeps index 0 (the host)
+  fixed: `[H,B,C,D] → [H,D,C,B]`. All players receive `room_state`. For `n ≤ 2` the
   order is unchanged, so it is a no-op with no broadcast.
 - **Errors:** `not_host`, `invalid_phase`, `detection_in_progress`.
 
@@ -382,7 +376,7 @@ The sender's measured distances for one attempt.
 
 ## 8. Detection attempts (server behaviour)
 
-**Starting an attempt** (auto-start or `start_detection`):
+**Starting an attempt** (only ever by the host's `start_detection`):
 
 1. `attemptId += 1`, then
    `detection = {status: "detecting", attemptId, windowMs: DETECTION_WINDOW_MS}`.
@@ -416,7 +410,8 @@ timeout:
   unchanged.
 - If the solver errors: `status:"failed"`, `failureReason:"solver_error"`,
   and `order` is unchanged.
-- Otherwise `order = solver result` (aligned to the previous `order`),
+- Otherwise `order = solver result`, rotated so the host is at index 0 and
+  oriented in whichever direction best matches the previous `order`.
   `status:"complete"`, and `missingPairs` is set.
 - Bump `version` and broadcast `room_state`.
 
@@ -491,11 +486,11 @@ sequenceDiagram
     S-->>B: room_joined{playerId:b, room{version:2, players:[Alice,Bob]}}
     S-->>H: room_state{version:2, players:[Alice,Bob]}
     H->>S: start_game{}
-    S-->>H: room_state{version:3, phase:seating, seating{order:[h,b], detection:{pending, attemptId:0}}}
+    S-->>H: room_state{version:3, phase:seating, seating{order:[h,b], readyPlayerIds:[], detection:{pending, attemptId:0}}}
     S-->>B: room_state{version:3, ...same...}
 ```
 
-### 10.2 Seating detection: all ready → auto-start → tokens → reports → complete
+### 10.2 Seating detection: ready count → host taps Detect seats → tokens → reports → complete
 
 ```mermaid
 sequenceDiagram
@@ -505,9 +500,13 @@ sequenceDiagram
     participant C as Carol
     Note over A,C: Each seating screen appears
     A->>S: seating_ready{}
+    S-->>A: room_state{readyPlayerIds:[a]} (also to B, C)
     B->>S: seating_ready{}
+    S-->>A: room_state{readyPlayerIds:[a,b]} (also to B, C)
     C->>S: seating_ready{}
-    Note over S: all connected ready → start attempt 1
+    S-->>A: room_state{readyPlayerIds:[a,b,c]} (also to B, C)
+    Note over A: host screen shows 3/3 ready
+    A->>S: start_detection{}
     S-->>A: room_state{detection:{detecting, attemptId:1, windowMs:4000}}
     S-->>B: room_state{...}
     S-->>C: room_state{...}
@@ -526,10 +525,11 @@ sequenceDiagram
     S-->>C: room_state{...}
 ```
 
-If someone never sends `seating_ready`, the server starts attempt 1 when
-`SEATING_READY_TIMEOUT_MS` expires instead.
+Nothing starts until the host taps **Detect seats**. The host may tap it
+before everyone is ready. Players who aren't on the seating screen yet just
+contribute fewer measurements, and the host can re-detect afterwards.
 
-### 10.3 Re-detect
+### 10.3 Re-detect (host taps Detect seats again)
 
 ```mermaid
 sequenceDiagram
