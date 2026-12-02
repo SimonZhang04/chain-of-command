@@ -1,0 +1,8 @@
+{
+  "type": "ranging_report",
+  "payload": {
+    "attemptId": 1,
+    "supported": false,
+    "measurements": []
+  }
+}

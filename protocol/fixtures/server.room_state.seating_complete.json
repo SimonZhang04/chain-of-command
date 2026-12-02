@@ -1,0 +1,59 @@
+{
+  "type": "room_state",
+  "payload": {
+    "room": {
+      "code": "KXQT",
+      "version": 7,
+      "phase": "seating",
+      "hostPlayerId": "3f2b8c1e-9a4d-4e7b-8c21-5d6f7a8b9c0d",
+      "minPlayers": 2,
+      "maxPlayers": 10,
+      "players": [
+        {
+          "id": "3f2b8c1e-9a4d-4e7b-8c21-5d6f7a8b9c0d",
+          "username": "Alice",
+          "isHost": true,
+          "connected": true
+        },
+        {
+          "id": "7a1c2d3e-4f50-4a6b-9c7d-8e9f0a1b2c3d",
+          "username": "Bob",
+          "isHost": false,
+          "connected": true
+        },
+        {
+          "id": "b4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70",
+          "username": "Carol",
+          "isHost": false,
+          "connected": true
+        },
+        {
+          "id": "0c9d8e7f-6a5b-4c3d-a2b1-f0e9d8c7b6a5",
+          "username": "Dave",
+          "isHost": false,
+          "connected": true
+        }
+      ],
+      "seating": {
+        "order": [
+          "3f2b8c1e-9a4d-4e7b-8c21-5d6f7a8b9c0d",
+          "7a1c2d3e-4f50-4a6b-9c7d-8e9f0a1b2c3d",
+          "b4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70",
+          "0c9d8e7f-6a5b-4c3d-a2b1-f0e9d8c7b6a5"
+        ],
+        "readyPlayerIds": [
+          "3f2b8c1e-9a4d-4e7b-8c21-5d6f7a8b9c0d",
+          "7a1c2d3e-4f50-4a6b-9c7d-8e9f0a1b2c3d",
+          "b4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70",
+          "0c9d8e7f-6a5b-4c3d-a2b1-f0e9d8c7b6a5"
+        ],
+        "detection": {
+          "status": "complete",
+          "attemptId": 1,
+          "windowMs": 4000,
+          "missingPairs": 0
+        }
+      }
+    }
+  }
+}

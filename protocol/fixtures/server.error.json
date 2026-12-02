@@ -1,0 +1,8 @@
+{
+  "type": "error",
+  "payload": {
+    "code": "username_taken",
+    "message": "Username \"Bob\" is already taken in this room.",
+    "requestId": "c-1"
+  }
+}

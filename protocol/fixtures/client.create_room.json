@@ -1,0 +1,8 @@
+{
+  "type": "create_room",
+  "requestId": "c-1",
+  "payload": {
+    "protocolVersion": 1,
+    "username": "Alice"
+  }
+}

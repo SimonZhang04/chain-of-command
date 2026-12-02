@@ -1,0 +1,7 @@
+{
+  "type": "error",
+  "payload": {
+    "code": "invalid_message",
+    "message": "Message is not valid JSON."
+  }
+}
