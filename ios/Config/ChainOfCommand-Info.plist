@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>ServerURL</key>
+	<string>$(SERVER_URL)</string>
+	<key>NSNearbyInteractionUsageDescription</key>
+	<string>Chain of Command uses Ultra Wideband to detect where players are sitting.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Chain of Command connects to a game server on your local network.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

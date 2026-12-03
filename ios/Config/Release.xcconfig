@@ -1,0 +1,18 @@
+// Release.xcconfig
+
+#include "Base.xcconfig"
+
+// Placeholder until a production server exists. Release builds ignore the
+// in-app debug override, so this value is what ships.
+SERVER_URL = wss:/$()/localhost:8080/ws
+
+DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
+ENABLE_NS_ASSERTIONS = NO
+SWIFT_COMPILATION_MODE = wholemodule
+SWIFT_OPTIMIZATION_LEVEL = -O
+VALIDATE_PRODUCT = YES
+MTL_ENABLE_DEBUG_INFO = NO
+
+// Optional, gitignored per-developer overrides (team, bundle ID, server URL).
+// See Local.xcconfig.template.
+#include? "Local.xcconfig"

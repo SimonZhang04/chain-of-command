@@ -1,0 +1,19 @@
+// Local.xcconfig.template
+//
+// Copy this file to ios/Config/Local.xcconfig (gitignored) and fill it in to
+// sign for a physical device without committing your team:
+//
+//   cp ios/Config/Local.xcconfig.template ios/Config/Local.xcconfig
+//
+// Local.xcconfig is optionally included at the end of Debug.xcconfig and
+// Release.xcconfig, so anything set here overrides the shared defaults.
+
+// Your Apple Developer Team ID (Xcode > Settings > Accounts, or developer.apple.com > Membership).
+DEVELOPMENT_TEAM = ABCDE12345
+
+// Bundle IDs are unique per team, so a free/personal team usually needs its own.
+APP_BUNDLE_IDENTIFIER = com.yourname.chainofcommand
+
+// Optional: bake a different default server into your builds.
+// "//" starts a comment in xcconfig files, hence the "/$()/" trick.
+// SERVER_URL = ws:/$()/192.168.1.20:8080/ws
