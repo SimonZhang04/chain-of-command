@@ -1,0 +1,12 @@
+# Go build output
+server/bin/
+server/server
+*.test
+*.out
+coverage.*
+
+# Local environment overrides for docker compose
+.env
+
+# macOS
+.DS_Store
