@@ -303,7 +303,7 @@ iPhones, so M1 doesn't use it.
 | Variable | Default | Meaning |
 |---|---|---|
 | `MIN_PLAYERS` | `2` | Connected players required for `start_game`. |
-| `MAX_PLAYERS` | `10` | Room capacity. The solver supports up to 12. |
+| `MAX_PLAYERS` | `10` | Room capacity. At most 16, the largest the exact seating solver handles quickly. |
 | `DETECTION_WINDOW_MS` | `2000` | Sampling window sent to clients as `windowMs`. |
 | `DETECTION_TIMEOUT_MS` | `5000` | Hard deadline for an attempt, measured from its start. MUST exceed `windowMs` plus time for the token exchange. |
 

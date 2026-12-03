@@ -45,7 +45,7 @@ message naming the variable.
 |---|---|---|
 | `PORT` | `8080` | 1–65535. Not passed through by `docker-compose.yml`, where the container always listens on 8080. Change the host side of the port mapping instead. |
 | `MIN_PLAYERS` | `2` | ≥ 1 and ≤ `MAX_PLAYERS`. Connected players needed to start a game. |
-| `MAX_PLAYERS` | `10` | 1–12 (the seating solver supports at most 12). |
+| `MAX_PLAYERS` | `10` | 1–16 (the exact seating solver gets slow beyond 16). |
 | `DETECTION_WINDOW_MS` | `2000` | > 0. Seat-detection sampling window sent to phones. |
 | `DETECTION_TIMEOUT_MS` | `5000` | > `DETECTION_WINDOW_MS`. Hard deadline for a detection attempt. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. `debug` also puts Gin in debug mode. |

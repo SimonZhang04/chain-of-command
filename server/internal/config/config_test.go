@@ -46,8 +46,8 @@ func TestLoadOverrides(t *testing.T) {
 				t.Errorf("Port = %d", c.Port)
 			}
 		}},
-		{"players", map[string]string{"MIN_PLAYERS": "4", "MAX_PLAYERS": "12"}, func(t *testing.T, c Config) {
-			if c.MinPlayers != 4 || c.MaxPlayers != 12 {
+		{"players", map[string]string{"MIN_PLAYERS": "4", "MAX_PLAYERS": "16"}, func(t *testing.T, c Config) {
+			if c.MinPlayers != 4 || c.MaxPlayers != 16 {
 				t.Errorf("Min/Max = %d/%d", c.MinPlayers, c.MaxPlayers)
 			}
 		}},
@@ -111,7 +111,7 @@ func TestLoadValidation(t *testing.T) {
 		{"min players negative", map[string]string{"MIN_PLAYERS": "-1"}, "MIN_PLAYERS"},
 		{"min players not a number", map[string]string{"MIN_PLAYERS": "two"}, "MIN_PLAYERS"},
 		{"min above max", map[string]string{"MIN_PLAYERS": "6", "MAX_PLAYERS": "5"}, "MIN_PLAYERS"},
-		{"max players above limit", map[string]string{"MAX_PLAYERS": "13"}, "MAX_PLAYERS"},
+		{"max players above limit", map[string]string{"MAX_PLAYERS": "17"}, "MAX_PLAYERS"},
 		{"max players zero", map[string]string{"MAX_PLAYERS": "0"}, "MAX_PLAYERS"},
 		{"max players not a number", map[string]string{"MAX_PLAYERS": "ten"}, "MAX_PLAYERS"},
 		{"window zero", map[string]string{"DETECTION_WINDOW_MS": "0"}, "DETECTION_WINDOW_MS"},

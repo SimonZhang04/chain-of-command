@@ -50,12 +50,12 @@ func TestRequestLoggerSkipsHealthz(t *testing.T) {
 		t.Errorf("/healthz was logged: %s", buf.String())
 	}
 
-	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/nope", nil))
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/nonexistent", nil))
 	var entry map[string]any
 	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
 		t.Fatalf("log line is not one JSON object: %v (%q)", err, buf.String())
 	}
-	if entry["path"] != "/nope" || entry["method"] != "GET" || entry["status"] != float64(404) {
+	if entry["path"] != "/nonexistent" || entry["method"] != "GET" || entry["status"] != float64(404) {
 		t.Errorf("unexpected log entry: %v", entry)
 	}
 }

@@ -22,8 +22,10 @@ const (
 )
 
 // MaxPlayersLimit is the largest allowed MAX_PLAYERS. The seating solver
-// (#7) supports at most 12 players.
-const MaxPlayersLimit = 12
+// (#7) is exact (Held-Karp), and its cost doubles with every extra player:
+// 16 players solve in a few milliseconds, but around 20 the solve takes
+// roughly a second and hundreds of MB, so 16 is the cap.
+const MaxPlayersLimit = 16
 
 // Config is the validated server configuration.
 type Config struct {
