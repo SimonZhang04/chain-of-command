@@ -1,0 +1,133 @@
+// Package config loads and validates the server's configuration from
+// environment variables. See server/README.md for the full list.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Environment variable names.
+const (
+	EnvPort               = "PORT"
+	EnvMinPlayers         = "MIN_PLAYERS"
+	EnvMaxPlayers         = "MAX_PLAYERS"
+	EnvDetectionWindowMS  = "DETECTION_WINDOW_MS"
+	EnvDetectionTimeoutMS = "DETECTION_TIMEOUT_MS"
+	EnvLogLevel           = "LOG_LEVEL"
+)
+
+// MaxPlayersLimit is the largest allowed MAX_PLAYERS. The seating solver
+// (#7) supports at most 12 players.
+const MaxPlayersLimit = 12
+
+// Config is the validated server configuration.
+type Config struct {
+	Port             int
+	MinPlayers       int
+	MaxPlayers       int
+	DetectionWindow  time.Duration
+	DetectionTimeout time.Duration
+	LogLevel         slog.Level
+}
+
+// Default returns the configuration used when no variables are set.
+func Default() Config {
+	return Config{
+		Port:             8080,
+		MinPlayers:       2,
+		MaxPlayers:       10,
+		DetectionWindow:  4000 * time.Millisecond,
+		DetectionTimeout: 10000 * time.Millisecond,
+		LogLevel:         slog.LevelInfo,
+	}
+}
+
+// LookupFunc looks up an environment variable. os.LookupEnv satisfies it.
+type LookupFunc func(key string) (string, bool)
+
+// Load reads the configuration through lookup, applying defaults for unset
+// or empty variables. It returns an error naming every invalid variable.
+func Load(lookup LookupFunc) (Config, error) {
+	cfg := Default()
+	var errs []error
+
+	readInt := func(key string, dst *int) {
+		raw, ok := lookup(key)
+		raw = strings.TrimSpace(raw)
+		if !ok || raw == "" {
+			return
+		}
+		v, err := strconv.Atoi(raw)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s=%q: must be an integer", key, raw))
+			return
+		}
+		*dst = v
+	}
+
+	windowMS := int(cfg.DetectionWindow / time.Millisecond)
+	timeoutMS := int(cfg.DetectionTimeout / time.Millisecond)
+
+	readInt(EnvPort, &cfg.Port)
+	readInt(EnvMinPlayers, &cfg.MinPlayers)
+	readInt(EnvMaxPlayers, &cfg.MaxPlayers)
+	readInt(EnvDetectionWindowMS, &windowMS)
+	readInt(EnvDetectionTimeoutMS, &timeoutMS)
+
+	if raw, ok := lookup(EnvLogLevel); ok && strings.TrimSpace(raw) != "" {
+		level, err := parseLogLevel(strings.TrimSpace(raw))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s=%q: %w", EnvLogLevel, raw, err))
+		} else {
+			cfg.LogLevel = level
+		}
+	}
+
+	// Range validation runs only on values that parsed, so each bad
+	// variable is reported once.
+	if len(errs) == 0 {
+		if cfg.Port < 1 || cfg.Port > 65535 {
+			errs = append(errs, fmt.Errorf("%s=%d: must be between 1 and 65535", EnvPort, cfg.Port))
+		}
+		if cfg.MaxPlayers < 1 || cfg.MaxPlayers > MaxPlayersLimit {
+			errs = append(errs, fmt.Errorf("%s=%d: must be between 1 and %d", EnvMaxPlayers, cfg.MaxPlayers, MaxPlayersLimit))
+		}
+		if cfg.MinPlayers < 1 {
+			errs = append(errs, fmt.Errorf("%s=%d: must be at least 1", EnvMinPlayers, cfg.MinPlayers))
+		} else if cfg.MinPlayers > cfg.MaxPlayers {
+			errs = append(errs, fmt.Errorf("%s=%d: must not exceed %s (%d)", EnvMinPlayers, cfg.MinPlayers, EnvMaxPlayers, cfg.MaxPlayers))
+		}
+		if windowMS < 1 {
+			errs = append(errs, fmt.Errorf("%s=%d: must be positive", EnvDetectionWindowMS, windowMS))
+		}
+		if timeoutMS <= windowMS {
+			errs = append(errs, fmt.Errorf("%s=%d: must be greater than %s (%d)", EnvDetectionTimeoutMS, timeoutMS, EnvDetectionWindowMS, windowMS))
+		}
+	}
+
+	if len(errs) > 0 {
+		return Config{}, fmt.Errorf("invalid configuration: %w", errors.Join(errs...))
+	}
+	cfg.DetectionWindow = time.Duration(windowMS) * time.Millisecond
+	cfg.DetectionTimeout = time.Duration(timeoutMS) * time.Millisecond
+	return cfg, nil
+}
+
+func parseLogLevel(s string) (slog.Level, error) {
+	switch strings.ToLower(s) {
+	case "debug":
+		return slog.LevelDebug, nil
+	case "info":
+		return slog.LevelInfo, nil
+	case "warn":
+		return slog.LevelWarn, nil
+	case "error":
+		return slog.LevelError, nil
+	}
+	return 0, errors.New("must be one of debug, info, warn, error")
+}
