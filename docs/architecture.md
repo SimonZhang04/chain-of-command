@@ -304,8 +304,8 @@ iPhones, so M1 doesn't use it.
 |---|---|---|
 | `MIN_PLAYERS` | `2` | Connected players required for `start_game`. |
 | `MAX_PLAYERS` | `10` | Room capacity. The solver supports up to 12. |
-| `DETECTION_WINDOW_MS` | `4000` | Sampling window sent to clients as `windowMs`. |
-| `DETECTION_TIMEOUT_MS` | `10000` | Hard deadline for an attempt, measured from its start. MUST exceed `windowMs` plus time for the token exchange. |
+| `DETECTION_WINDOW_MS` | `2000` | Sampling window sent to clients as `windowMs`. |
+| `DETECTION_TIMEOUT_MS` | `5000` | Hard deadline for an attempt, measured from its start. MUST exceed `windowMs` plus time for the token exchange. |
 
 These are starting values, to be tuned during the physical-device playtest
 (#19). Clients MUST read `windowMs`, `minPlayers` and `maxPlayers` from the

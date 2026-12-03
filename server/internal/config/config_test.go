@@ -23,8 +23,8 @@ func TestLoadDefaults(t *testing.T) {
 		Port:             8080,
 		MinPlayers:       2,
 		MaxPlayers:       10,
-		DetectionWindow:  4 * time.Second,
-		DetectionTimeout: 10 * time.Second,
+		DetectionWindow:  2 * time.Second,
+		DetectionTimeout: 5 * time.Second,
 		LogLevel:         slog.LevelInfo,
 	}
 	if cfg != want {
@@ -117,7 +117,7 @@ func TestLoadValidation(t *testing.T) {
 		{"window zero", map[string]string{"DETECTION_WINDOW_MS": "0"}, "DETECTION_WINDOW_MS"},
 		{"window not a number", map[string]string{"DETECTION_WINDOW_MS": "4s"}, "DETECTION_WINDOW_MS"},
 		{"timeout equals window", map[string]string{"DETECTION_WINDOW_MS": "4000", "DETECTION_TIMEOUT_MS": "4000"}, "DETECTION_TIMEOUT_MS"},
-		{"timeout below window", map[string]string{"DETECTION_TIMEOUT_MS": "3000"}, "DETECTION_TIMEOUT_MS"},
+		{"timeout below window", map[string]string{"DETECTION_TIMEOUT_MS": "1500"}, "DETECTION_TIMEOUT_MS"},
 		{"timeout not a number", map[string]string{"DETECTION_TIMEOUT_MS": "soon"}, "DETECTION_TIMEOUT_MS"},
 		{"log level unknown", map[string]string{"LOG_LEVEL": "verbose"}, "LOG_LEVEL"},
 	}

@@ -27,12 +27,22 @@ const MaxPlayersLimit = 12
 
 // Config is the validated server configuration.
 type Config struct {
-	Port             int
-	MinPlayers       int
-	MaxPlayers       int
-	DetectionWindow  time.Duration
+	// Port is the TCP port the HTTP/WebSocket server listens on.
+	Port int
+	// MinPlayers is how many connected players the host needs to start a game.
+	MinPlayers int
+	// MaxPlayers is a room's capacity. At most MaxPlayersLimit.
+	MaxPlayers int
+	// DetectionWindow is how long each phone measures UWB distances during
+	// one seat-detection attempt. Sent to phones as detection.windowMs.
+	DetectionWindow time.Duration
+	// DetectionTimeout is the server's hard deadline for a detection
+	// attempt, measured from its start. When it fires, the server solves
+	// the seating from whatever reports have arrived. Must exceed
+	// DetectionWindow, leaving time for phones to exchange tokens.
 	DetectionTimeout time.Duration
-	LogLevel         slog.Level
+	// LogLevel is the minimum level written to the logs.
+	LogLevel slog.Level
 }
 
 // Default returns the configuration used when no variables are set.
@@ -41,8 +51,8 @@ func Default() Config {
 		Port:             8080,
 		MinPlayers:       2,
 		MaxPlayers:       10,
-		DetectionWindow:  4000 * time.Millisecond,
-		DetectionTimeout: 10000 * time.Millisecond,
+		DetectionWindow:  2000 * time.Millisecond,
+		DetectionTimeout: 5000 * time.Millisecond,
 		LogLevel:         slog.LevelInfo,
 	}
 }
