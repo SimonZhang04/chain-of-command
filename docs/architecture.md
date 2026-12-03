@@ -56,7 +56,7 @@ would disagree about the seating order, the phase and who is host. So:
   circle**, §6). The **only** exception is the host's in-progress drag of a
   player's dot (#18). The dot follows the finger locally, then the next
   snapshot decides where it ends up.
-- Full snapshots, not diffs: rooms are small (≤ 10 players, a few KB), so the
+- Full snapshots, not diffs: rooms are small (≤ 16 players, a few KB), so the
   simplicity of "replace everything" is worth more than the bandwidth.
   Snapshots also make recovery from a dropped message trivial.
 
@@ -271,7 +271,7 @@ iPhones, so M1 doesn't use it.
    **missing pair** and is imputed as a large distance.
 2. **Order.** Players around a table are in convex position. For points in
    convex position, the shortest closed tour through every point is exactly
-   the order around the hull. With n ≤ 10 the server solves this exactly
+   the order around the hull. With n ≤ 16 (the `MAX_PLAYERS` cap) the server solves this exactly
    (Held-Karp). Full specification: #7.
 3. **Anchor and orient.** The server rotates the cycle so the host is at
    index 0. Of the two remaining directions, it picks the one that best matches
