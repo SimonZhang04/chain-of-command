@@ -1,10 +1,20 @@
+# Go build output
+server/bin/
+server/server
+*.test
+*.out
+coverage.*
+
+# Local environment overrides for docker compose
+.env
+
 # macOS
 .DS_Store
 
 # Xcode
 xcuserdata/
 DerivedData/
-build/
+ios/build/
 *.xcresult
 
 # Per-developer signing / bundle ID overrides (see ios/Config/Local.xcconfig.template)

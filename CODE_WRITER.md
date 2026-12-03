@@ -1,4 +1,3 @@
-- should spawn a worktree to avoid conflicting with other agents that might be working on the same machine
 - MUST include tests for all new functionality. Must run and pass tests before putting up a PR
 - should not regress on previous tests, unless we are changing functionality or a feature
 - should not exceed or underserve the scope of the issue

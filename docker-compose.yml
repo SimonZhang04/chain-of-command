@@ -1,0 +1,16 @@
+services:
+  server:
+    build: ./server
+    ports:
+      - "8080:8080"
+    # Passed through from the host shell (or a .env file) when set;
+    # otherwise the server's defaults apply. PORT is not passed through:
+    # the container always listens on 8080, so change the host side of
+    # the port mapping instead.
+    environment:
+      - MIN_PLAYERS
+      - MAX_PLAYERS
+      - DETECTION_WINDOW_MS
+      - DETECTION_TIMEOUT_MS
+      - LOG_LEVEL
+    restart: unless-stopped
