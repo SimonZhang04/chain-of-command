@@ -18,9 +18,12 @@ public final class GameSession {
     public private(set) var connectionStatus = ConnectionStatus.disconnected
     public private(set) var room: RoomState?
     public private(set) var localPlayerId: String?
-    /// Reserved for reconnect (Milestone 3). Never displayed.
+    /// The key for `resume_session` after a dropped socket. Never displayed.
     public private(set) var sessionToken: String?
     public private(set) var pendingRequest: RequestKind?
+    /// The socket dropped while in a room and the session is trying to get
+    /// the seat back (`resume_session`). The room stays on screen meanwhile.
+    public private(set) var isReconnecting = false
     /// Shown to the player; set to `nil` to dismiss.
     public var lastError: UserFacingError?
 
@@ -37,13 +40,25 @@ public final class GameSession {
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
     @ObservationIgnored private var connecting: Task<Bool, Never>?
     @ObservationIgnored private var nextRequestNumber = 1
+    @ObservationIgnored private let reconnectDelays: [Duration]
+    @ObservationIgnored private let sleep: @MainActor (Duration) async -> Void
+    /// Bumped whenever a reconnect starts or stops, so an older loop exits.
+    @ObservationIgnored private var reconnectGeneration = 0
+
+    /// Waits between reconnect attempts (after an immediate first try). The
+    /// last value repeats until the server answers or the player leaves.
+    public static let defaultReconnectDelays: [Duration] = [.milliseconds(500), .seconds(1), .seconds(2), .seconds(5)]
 
     public init(
         makeConnection: @escaping @MainActor () -> any ServerConnection,
-        serverURL: @escaping @MainActor () -> URL
+        serverURL: @escaping @MainActor () -> URL,
+        reconnectDelays: [Duration] = GameSession.defaultReconnectDelays,
+        sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
         self.makeConnection = makeConnection
         self.serverURL = serverURL
+        self.reconnectDelays = reconnectDelays.isEmpty ? [.seconds(1)] : reconnectDelays
+        self.sleep = sleep
     }
 
     // MARK: Intents
@@ -67,9 +82,28 @@ public final class GameSession {
 
     /// Leaves the room: the server is told, local state is cleared at once,
     /// and anything the old connection sends afterwards is ignored (§7.3).
+    /// Also stops any reconnect in progress.
     public func leave() async {
-        if let connection { try? await connection.send(.leaveRoom) }
+        stopReconnecting()
+        if let connection, connectionStatus == .connected { try? await connection.send(.leaveRoom) }
         tearDown()
+    }
+
+    /// Call when the app returns to the foreground. iOS usually closed the
+    /// socket while the app was in the background, but may only report it
+    /// later, so in a room this resumes on a fresh socket right away. If the
+    /// old socket did survive, the server hands the seat to the new one
+    /// (PROTOCOL.md §7.11), so this is always safe.
+    public func returnedToForeground() {
+        guard room != nil else { return }
+        startReconnecting()
+    }
+
+    /// Resumes if the session is in a room but not connected and isn't
+    /// already reconnecting. Safe to call any time.
+    public func resumeIfNeeded() {
+        guard room != nil, connectionStatus != .connected, !isReconnecting else { return }
+        startReconnecting()
     }
 
     /// Raw send, for the detection coordinator (#17).
@@ -88,6 +122,8 @@ public final class GameSession {
     func handle(_ message: ServerMessage) {
         switch message {
         case .roomJoined(let joined):
+            // A create/join, or a successful resume_session.
+            if isReconnecting { stopReconnecting() }
             localPlayerId = joined.playerId
             sessionToken = joined.sessionToken
             room = joined.room
@@ -102,6 +138,12 @@ public final class GameSession {
         case .niToken(let token):
             niTokenHandler?(token)
         case .error(let error):
+            if isReconnecting, error.code == .sessionNotFound {
+                // Too late: the seat is gone (lobby grace period ended, or
+                // the room was destroyed). Back to the title.
+                stopReconnecting()
+                clearRoom()
+            }
             lastError = UserFacingError(
                 message: UserFacingError.message(for: error.code), code: error.code, request: pendingRequest)
             pendingRequest = nil
@@ -116,13 +158,54 @@ public final class GameSession {
         case .connecting, .connected:
             break // ensureConnected() tracks these directly, without waiting on the stream
         case .disconnected:
-            let wasInRoomOrWaiting = room != nil || pendingRequest != nil
-            connection = nil
-            connectionStatus = .disconnected
-            if wasInRoomOrWaiting {
-                clearRoom()
+            dropConnection()
+            if room != nil {
+                // The server holds our seat (PROTOCOL.md §7.3): get it back.
+                // An in-flight request is lost with the socket.
+                pendingRequest = nil
+                startReconnecting()
+            } else if pendingRequest != nil {
+                pendingRequest = nil
                 lastError = UserFacingError(message: UserFacingError.connectionLostMessage)
             }
+        }
+    }
+
+    // MARK: Reconnect
+
+    /// Starts (or restarts) resuming the seat on a fresh socket.
+    private func startReconnecting() {
+        guard let token = sessionToken else { return }
+        reconnectGeneration += 1
+        let generation = reconnectGeneration
+        isReconnecting = true
+        Task { [weak self] in
+            await self?.reconnectLoop(token: token, generation: generation)
+        }
+    }
+
+    private func stopReconnecting() {
+        reconnectGeneration += 1
+        isReconnecting = false
+    }
+
+    /// Opens a fresh socket and sends `resume_session`, retrying with
+    /// backoff until a connect succeeds. The outcome then arrives as a
+    /// message: `room_joined` (resumed) or `session_not_found` (gone). A drop
+    /// before either restarts this loop.
+    private func reconnectLoop(token: String, generation: Int) async {
+        var attempt = 0
+        while generation == reconnectGeneration, room != nil {
+            if attempt > 0 {
+                await sleep(reconnectDelays[min(attempt - 1, reconnectDelays.count - 1)])
+                guard generation == reconnectGeneration, room != nil else { return }
+            }
+            attempt += 1
+            dropConnection()
+            guard await ensureConnected() else { continue }
+            guard generation == reconnectGeneration else { return }
+            await send(.resumeSession(.init(sessionToken: token)))
+            return
         }
     }
 
@@ -186,13 +269,21 @@ public final class GameSession {
         })
     }
 
-    private func tearDown() {
+    /// Forgets the current socket (closing it if still open). Anything it
+    /// delivers afterwards is ignored.
+    private func dropConnection() {
         let old = connection
         connection = nil
+        connecting = nil
         listeners.forEach { $0.cancel() }
         listeners = []
         old?.disconnect()
         connectionStatus = .disconnected
+    }
+
+    private func tearDown() {
+        stopReconnecting()
+        dropConnection()
         clearRoom()
     }
 
@@ -201,6 +292,7 @@ public final class GameSession {
         localPlayerId = nil
         sessionToken = nil
         pendingRequest = nil
+        isReconnecting = false
     }
 
     private func makeRequestId() -> String {

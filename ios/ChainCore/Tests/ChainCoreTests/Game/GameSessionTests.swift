@@ -12,17 +12,35 @@ struct GameSessionTests {
     final class ConnectionFactory {
         var made: [FakeServerConnection] = []
         var nextConnectError: (any Error)?
+        /// Fail this many upcoming connects (then succeed).
+        var failNextConnects = 0
         func make() -> FakeServerConnection {
             let connection = FakeServerConnection()
-            connection.connectError = nextConnectError
+            if failNextConnects > 0 {
+                failNextConnects -= 1
+                connection.connectError = URLError(.cannotConnectToHost)
+            } else {
+                connection.connectError = nextConnectError
+            }
             made.append(connection)
             return connection
         }
         var latest: FakeServerConnection { made.last! }
     }
 
+    /// Records reconnect backoff waits instead of sleeping.
+    @MainActor
+    final class SleepRecorder {
+        var waits: [Duration] = []
+    }
+
+    private let sleeps = SleepRecorder()
+
     func makeSession() -> GameSession {
-        GameSession(makeConnection: { [factory] in factory.make() }, serverURL: { [url] in url })
+        GameSession(
+            makeConnection: { [factory] in factory.make() },
+            serverURL: { [url] in url },
+            sleep: { [sleeps] in sleeps.waits.append($0) })
     }
 
     /// A session that has hosted and been given a room.
@@ -173,10 +191,14 @@ struct GameSessionTests {
     @Test("Connection drop while in a room clears it and reports it")
     func connectionDrop() async {
         let session = await joinedSession()
+        let first = factory.latest
         session.handle(.disconnected(URLError(.networkConnectionLost)))
-        #expect(session.room == nil)
-        #expect(session.connectionStatus == .disconnected)
-        #expect(session.lastError?.message == UserFacingError.connectionLostMessage)
+        #expect(session.room != nil, "the seat is held by the server, so the room stays")
+        #expect(session.isReconnecting)
+        #expect(session.lastError == nil)
+
+        await waitUntil { factory.latest !== first && !factory.latest.sent.isEmpty }
+        #expect(factory.latest.sentMessages == [.resumeSession(.init(sessionToken: "secret"))])
     }
 
     @Test("Connection drop outside a room is silent")
@@ -213,9 +235,112 @@ struct GameSessionTests {
         await waitUntil { session.room != nil }
         #expect(session.connectionStatus == .connected)
 
-        factory.latest.drop(URLError(.networkConnectionLost))
-        await waitUntil { session.room == nil }
-        #expect(session.lastError?.message == UserFacingError.connectionLostMessage)
+        // A real drop through the stream starts a resume on a new socket.
+        let first = factory.latest
+        first.drop(URLError(.networkConnectionLost))
+        await waitUntil { factory.latest !== first && !factory.latest.sent.isEmpty }
+        #expect(session.isReconnecting)
+        factory.latest.deliver(TestRooms.joined(TestRooms.room(version: 2), as: "h"))
+        await waitUntil { !session.isReconnecting }
+        #expect(session.room?.version == 2)
+        #expect(session.connectionStatus == .connected)
+    }
+
+    // MARK: Reconnect (#41)
+
+    /// A joined session whose socket just dropped, with the resume sent.
+    private func reconnectingSession() async -> GameSession {
+        let session = await joinedSession()
+        let first = factory.latest
+        session.handle(.disconnected(URLError(.networkConnectionLost)))
+        await waitUntil { factory.latest !== first && !factory.latest.sent.isEmpty }
+        return session
+    }
+
+    @Test("room_joined from the resume clears reconnecting and applies the snapshot")
+    func resumeSucceeds() async {
+        let session = await reconnectingSession()
+        session.handle(TestRooms.joined(TestRooms.room(version: 7), as: "h"))
+        #expect(!session.isReconnecting)
+        #expect(session.room?.version == 7)
+        #expect(session.localPlayerId == "h")
+        #expect(session.screen == .lobby)
+    }
+
+    @Test("session_not_found returns to the title with the lost-your-place message and stops retrying")
+    func resumeRejected() async {
+        let session = await reconnectingSession()
+        let attempts = factory.made.count
+        session.handle(.error(.init(code: .sessionNotFound, message: "raw", requestId: "c-9")))
+        #expect(session.room == nil)
+        #expect(session.screen == .title)
+        #expect(!session.isReconnecting)
+        #expect(session.lastError?.message == UserFacingError.message(for: ProtocolErrorCode.sessionNotFound))
+        #expect(session.lastError?.message.contains("lost your place") == true)
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(factory.made.count == attempts, "no further attempts")
+    }
+
+    @Test("Failed connects retry with the backoff schedule")
+    func backoff() async {
+        let session = await joinedSession()
+        let before = factory.made.count
+        factory.failNextConnects = 5
+        session.handle(.disconnected(URLError(.networkConnectionLost)))
+        await waitUntil { factory.made.count == before + 6 && !factory.latest.sent.isEmpty }
+        #expect(sleeps.waits == [.milliseconds(500), .seconds(1), .seconds(2), .seconds(5), .seconds(5)])
+        #expect(factory.latest.sentMessages == [.resumeSession(.init(sessionToken: "secret"))])
+        #expect(session.isReconnecting, "still waiting for the server's answer")
+    }
+
+    @Test("A drop during the resume restarts it")
+    func dropDuringResume() async {
+        let session = await reconnectingSession()
+        let second = factory.latest
+        second.drop(URLError(.networkConnectionLost))
+        await waitUntil { factory.latest !== second && !factory.latest.sent.isEmpty }
+        #expect(session.isReconnecting)
+        #expect(factory.latest.sentMessages == [.resumeSession(.init(sessionToken: "secret"))])
+    }
+
+    @Test("returnedToForeground resumes on a fresh socket when in a room; nothing otherwise")
+    func foreground() async {
+        let idle = makeSession()
+        idle.returnedToForeground()
+        idle.resumeIfNeeded()
+        #expect(factory.made.isEmpty)
+        #expect(!idle.isReconnecting)
+
+        let session = await joinedSession()
+        let first = factory.latest
+        session.returnedToForeground()
+        #expect(session.isReconnecting)
+        await waitUntil { factory.latest !== first && !factory.latest.sent.isEmpty }
+        #expect(first.disconnectCount == 1, "the old socket is closed")
+        #expect(factory.latest.sentMessages == [.resumeSession(.init(sessionToken: "secret"))])
+    }
+
+    @Test("resumeIfNeeded does nothing while connected")
+    func resumeIfNeededConnected() async {
+        let session = await joinedSession()
+        let count = factory.made.count
+        session.resumeIfNeeded()
+        #expect(!session.isReconnecting)
+        #expect(factory.made.count == count)
+    }
+
+    @Test("leave() while reconnecting stops retrying and returns to the title")
+    func leaveWhileReconnecting() async {
+        let session = await joinedSession()
+        factory.failNextConnects = 100
+        session.handle(.disconnected(URLError(.networkConnectionLost)))
+        await waitUntil { sleeps.waits.count >= 2 }
+        await session.leave()
+        #expect(session.room == nil)
+        #expect(!session.isReconnecting)
+        let attempts = factory.made.count
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(factory.made.count <= attempts + 1, "the loop stops")
     }
 
     // MARK: Errors and screens
