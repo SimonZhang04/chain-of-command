@@ -284,23 +284,35 @@ Forums thread 692392):
 | iPhone 11 | — | 2 |
 | iPhone 12 / 12 mini / 12 Pro | 14.8–15.0 | 3 (a 4th failed) |
 
-**What the code does today (#15).** `NearbyInteractionRangingService` assumes
-a limit of `maxConcurrentSessions = 3`. When a room has more peers than that,
-every phone follows the same deterministic `RangingSchedule`:
-- A round robin over the sorted roster is grouped into slots, and the window is
-  split evenly across them.
-- In each slot a phone runs ≤ 3 sessions and pauses the rest.
-- Rooms of ≤ 4 players need no batching; 10 players need 3 slots; 16 players
-  need 5.
+**What the code does today (#15): no batching.**
+- `NearbyInteractionRangingService` runs every peer's session as soon as its
+  token arrives, for the whole window.
+- If a phone exceeds its real limit, the extra sessions are invalidated with
+  `activeSessionsLimitExceeded`. Those peers get no measurement, while every
+  other peer is still measured.
+- The server handles the gaps like any missing pair: one direction is enough,
+  otherwise the pair is imputed (see "Solving" below).
 
-**Unverified assumptions (answered by #28):**
-1. The limit on current iPhones is about 3.
-2. **Paused** sessions don't count against it. If they do, batching as
-   designed fails and needs replacing.
-3. A resumed session produces distances quickly enough to be useful within a
-   slot.
+So rooms larger than the real limit allows will detect seats from partial
+data until #28 decides what to do.
 
-**Deferred until #28 reports.** These exist only because of batching. Do
+**Questions #28 answers:**
+1. What is the real limit on current iPhones? If it's ≥ 15, a full table
+   works as-is.
+2. If it's lower, would **batching** work? Under batching, every phone follows
+   the same schedule, running a few sessions per time slot and pausing the
+   rest. That needs answers to two more questions:
+   - Do **paused** sessions count against the limit? If they do, batching
+     can't work.
+   - How quickly does a resumed session produce distances? That sets the
+     minimum slot length.
+
+A batching design (`RangingSchedule`: a round robin over the sorted roster,
+grouped into slots of ≤ k sessions) was prototyped during #15 and removed
+before merge. It's in the history of PR #25 (commit fe6b5a3) if #28 calls for
+it.
+
+**Deferred until #28 reports.** These are needed only if batching is. Do
 **not** add them to #8, #17 or any other issue until #28 decides batching is
 needed:
 - **A "begin sampling" broadcast.** Phones currently start measuring when their
@@ -470,5 +482,6 @@ backgrounding during a game (penalties, exploits) is a Milestone 3 decision.
 - **Distance-only detection.** Mirror ambiguity must be resolved by the host.
 - **No persistence.** All state lives in memory and is lost on restart.
 - **Unknown concurrent-session limit.** How many players can range at once on
-  real iPhones is unmeasured (§7, #28). Detection in rooms of more than 4
-  players depends on the result.
+  real iPhones is unmeasured (§7, #28). Rooms larger than the limit allows
+  detect seats from partial data until #28 resolves it. By the old reports,
+  that could start at 4–5 players.
