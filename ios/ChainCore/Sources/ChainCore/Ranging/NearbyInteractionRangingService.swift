@@ -1,5 +1,4 @@
 import Foundation
-import NearbyInteraction
 
 /// Real UWB ranging with Apple's NearbyInteraction framework.
 ///
@@ -27,11 +26,11 @@ import NearbyInteraction
 /// `activeSessionsLimitExceeded`. Those peers are recorded as failed and get no
 /// measurement, while every other peer is still measured.
 @MainActor
-final class NearbyInteractionRangingService: RangingService {
-    typealias Sleep = @MainActor (Duration) async -> Void
+public final class NearbyInteractionRangingService: RangingService {
+    public typealias Sleep = @MainActor (Duration) async -> Void
 
-    let localPlayerID: String
-    let isSupported: Bool
+    public let localPlayerID: String
+    public let isSupported: Bool
 
     private let makeSession: @MainActor () -> any NISessionProtocol
     private let sleep: Sleep
@@ -46,12 +45,12 @@ final class NearbyInteractionRangingService: RangingService {
     private var peers: [String: Peer] = [:]
     private var samples: [String: [Double]] = [:]
     private var isMeasuring = false
-    private(set) var permissionDenied = false
+    public private(set) var permissionDenied = false
 
-    init(
+    public init(
         localPlayerID: String,
-        isSupported: Bool = NISession.deviceCapabilities.supportsPreciseDistanceMeasurement,
-        makeSession: @escaping @MainActor () -> any NISessionProtocol = { LiveNISession() },
+        isSupported: Bool,
+        makeSession: @escaping @MainActor () -> any NISessionProtocol,
         sleep: @escaping Sleep = { try? await Task.sleep(for: $0) }
     ) {
         self.localPlayerID = localPlayerID
@@ -62,7 +61,7 @@ final class NearbyInteractionRangingService: RangingService {
 
     // MARK: RangingService
 
-    func prepare(peers peerIDs: [String]) async throws -> [String: Data] {
+    public func prepare(peers peerIDs: [String]) async throws -> [String: Data] {
         guard isSupported else { throw RangingError.unsupported }
         guard !permissionDenied else { throw RangingError.permissionDenied }
         stop()
@@ -84,7 +83,7 @@ final class NearbyInteractionRangingService: RangingService {
         return tokens
     }
 
-    func receiveToken(_ token: Data, from peer: String) throws {
+    public func receiveToken(_ token: Data, from peer: String) throws {
         guard isSupported else { throw RangingError.unsupported }
         guard !permissionDenied else { throw RangingError.permissionDenied }
         guard var state = peers[peer] else {
@@ -96,7 +95,7 @@ final class NearbyInteractionRangingService: RangingService {
         try start(peer)
     }
 
-    func measure(for window: Duration) async -> RangingResult {
+    public func measure(for window: Duration) async -> RangingResult {
         guard isSupported, !permissionDenied else { return .unsupported }
 
         samples = [:]
@@ -108,7 +107,7 @@ final class NearbyInteractionRangingService: RangingService {
         return RangingResult(supported: true, measurements: MedianAggregator.measurements(from: samples))
     }
 
-    func stop() {
+    public func stop() {
         for state in peers.values {
             state.session.eventHandler = nil
             state.session.invalidate()
@@ -121,7 +120,7 @@ final class NearbyInteractionRangingService: RangingService {
     // MARK: Internals
 
     /// The failure recorded for a peer's session, if any.
-    func failure(for peer: String) -> RangingError? {
+    public func failure(for peer: String) -> RangingError? {
         peers[peer]?.failure
     }
 

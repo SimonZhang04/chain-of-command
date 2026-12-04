@@ -8,50 +8,40 @@ import Foundation
 /// 2. The `ServerURL` Info.plist value, injected at build time from the
 ///    `SERVER_URL` xcconfig setting.
 /// 3. ``fallbackServerURL``, only if the Info.plist value is missing or invalid.
-enum AppConfig {
+///
+/// Whether this is a Debug build is always passed in by the app (`AppBuild.isDebug`)
+/// rather than decided here, so the Release rule can't depend on how Xcode
+/// happens to compile this package.
+public enum AppConfig {
     /// UserDefaults key for the Debug-only server URL override.
-    static let serverURLOverrideKey = "debug.serverURLOverride"
+    public static let serverURLOverrideKey = "debug.serverURLOverride"
 
     /// UserDefaults key for the "Use simulated ranging" debug toggle (consumed by #15).
-    static let useSimulatedRangingKey = "debug.useSimulatedRanging"
+    public static let useSimulatedRangingKey = "debug.useSimulatedRanging"
 
     /// Info.plist key holding the build-time server URL.
-    static let infoPlistServerURLKey = "ServerURL"
+    public static let infoPlistServerURLKey = "ServerURL"
 
     /// Last-resort URL if the Info.plist value is missing or malformed.
-    static let fallbackServerURL = URL(string: "ws://localhost:8080/ws")!
-
-    /// Whether this binary was compiled with the `DEBUG` flag.
-    static let isDebugBuild: Bool = {
-        #if DEBUG
-        return true
-        #else
-        return false
-        #endif
-    }()
+    public static let fallbackServerURL = URL(string: "ws://localhost:8080/ws")!
 
     /// Where a resolved server URL came from.
-    enum ServerURLSource: Equatable, Sendable {
+    public enum ServerURLSource: Equatable, Sendable {
         case debugOverride
         case infoPlist
         case fallback
     }
 
-    struct ServerURLResolution: Equatable, Sendable {
-        let url: URL
-        let source: ServerURLSource
+    public struct ServerURLResolution: Equatable, Sendable {
+        public let url: URL
+        public let source: ServerURLSource
     }
 
-    /// The server URL the app should connect to.
-    static var serverURL: URL {
-        resolveServerURL().url
-    }
-
-    /// Resolves the server URL. Parameters exist so tests can exercise every branch.
-    static func resolveServerURL(
+    /// Resolves the server URL. `isDebugBuild` gates the UserDefaults override.
+    public static func resolveServerURL(
         defaults: UserDefaults = .standard,
         infoDictionary: [String: Any]? = Bundle.main.infoDictionary,
-        isDebugBuild: Bool = AppConfig.isDebugBuild
+        isDebugBuild: Bool
     ) -> ServerURLResolution {
         if isDebugBuild,
            let override = validatedWebSocketURL(defaults.string(forKey: serverURLOverrideKey)) {
@@ -64,7 +54,7 @@ enum AppConfig {
     }
 
     /// Returns a URL only if `string` is a well-formed `ws://` or `wss://` URL with a host.
-    static func validatedWebSocketURL(_ string: String?) -> URL? {
+    public static func validatedWebSocketURL(_ string: String?) -> URL? {
         guard let trimmed = string?.trimmingCharacters(in: .whitespacesAndNewlines),
               !trimmed.isEmpty,
               let components = URLComponents(string: trimmed),
@@ -81,14 +71,14 @@ enum AppConfig {
     /// Stores a Debug server URL override. Returns `false` (and stores nothing)
     /// if `string` is not a valid `ws://` / `wss://` URL.
     @discardableResult
-    static func setServerURLOverride(_ string: String, defaults: UserDefaults = .standard) -> Bool {
+    public static func setServerURLOverride(_ string: String, defaults: UserDefaults = .standard) -> Bool {
         guard let url = validatedWebSocketURL(string) else { return false }
         defaults.set(url.absoluteString, forKey: serverURLOverrideKey)
         return true
     }
 
     /// Removes the Debug server URL override, reverting to the Info.plist value.
-    static func clearServerURLOverride(defaults: UserDefaults = .standard) {
+    public static func clearServerURLOverride(defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: serverURLOverrideKey)
     }
 }

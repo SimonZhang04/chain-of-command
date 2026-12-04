@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ChainOfCommand
+@testable import ChainCore
 
 @Suite("AppConfig server URL resolution")
 struct AppConfigTests {
@@ -99,19 +99,29 @@ struct AppConfigTests {
         #expect(defaults.string(forKey: AppConfig.serverURLOverrideKey) == nil)
     }
 
-    @Test("Built app's Info.plist carries a valid ServerURL from the xcconfig")
-    func bundledInfoPlistServerURL() {
-        // Tests are hosted in the app, so Bundle.main is ChainOfCommand.app.
-        // Only checks validity (not the exact value) so a contributor's Local.xcconfig
-        // SERVER_URL override doesn't fail the suite. Catches the xcconfig "//" comment
-        // pitfall, which would truncate the value to "ws:".
-        let raw = Bundle.main.object(forInfoDictionaryKey: AppConfig.infoPlistServerURLKey) as? String
-        #expect(AppConfig.validatedWebSocketURL(raw) != nil, "ServerURL was \(raw ?? "nil")")
+    // The app's configuration is checked from its source files, so no app build
+    // (or Simulator) is needed.
+
+    @Test("Info.plist takes ServerURL from the SERVER_URL build setting")
+    func infoPlistServerURL() throws {
+        let info = try RepoPaths.appInfoPlist()
+        #expect(info[AppConfig.infoPlistServerURLKey] as? String == "$(SERVER_URL)")
     }
 
-    @Test("Built app's Info.plist has required privacy and ATS keys")
-    func bundledInfoPlistKeys() throws {
-        let info = try #require(Bundle.main.infoDictionary)
+    @Test("Debug and Release xcconfigs define a valid SERVER_URL",
+          arguments: ["Debug.xcconfig", "Release.xcconfig"])
+    func xcconfigServerURL(file: String) throws {
+        // Catches the xcconfig "//" comment pitfall, which truncates the value to "ws:".
+        let raw = try #require(try RepoPaths.xcconfigValue("SERVER_URL", in: file))
+        #expect(AppConfig.validatedWebSocketURL(raw) != nil, "SERVER_URL in \(file) was \(raw)")
+        if file == "Debug.xcconfig" {
+            #expect(raw == "ws://localhost:8080/ws")
+        }
+    }
+
+    @Test("Info.plist has required privacy and ATS keys")
+    func infoPlistKeys() throws {
+        let info = try RepoPaths.appInfoPlist()
         #expect(info["NSNearbyInteractionUsageDescription"] as? String
                 == "Chain of Command uses Ultra Wideband to detect where players are sitting.")
         #expect((info["NSLocalNetworkUsageDescription"] as? String)?.isEmpty == false)

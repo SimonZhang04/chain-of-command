@@ -18,7 +18,7 @@ import Foundation
 /// everything on one actor makes the per-peer sample buffers thread-safe
 /// without locks.
 @MainActor
-protocol RangingService: AnyObject {
+public protocol RangingService: AnyObject {
     /// Whether this backend can range on this device right now.
     var isSupported: Bool { get }
 
@@ -36,22 +36,32 @@ protocol RangingService: AnyObject {
     func stop()
 }
 
-struct RangingResult: Sendable, Equatable {
+public struct RangingResult: Sendable, Equatable {
     /// `false` if the device has no UWB or the user denied Nearby Interaction.
     /// Reported to the server as `supported: false` (architecture §7).
-    let supported: Bool
+    public let supported: Bool
     /// Keyed by peer player ID. Peers with no valid samples are absent.
-    let measurements: [String: PeerMeasurement]
+    public let measurements: [String: PeerMeasurement]
 
-    static let unsupported = RangingResult(supported: false, measurements: [:])
+    public init(supported: Bool, measurements: [String: PeerMeasurement]) {
+        self.supported = supported
+        self.measurements = measurements
+    }
+
+    public static let unsupported = RangingResult(supported: false, measurements: [:])
 }
 
-struct PeerMeasurement: Sendable, Equatable {
-    let medianMeters: Double
-    let sampleCount: Int
+public struct PeerMeasurement: Sendable, Equatable {
+    public let medianMeters: Double
+    public let sampleCount: Int
+
+    public init(medianMeters: Double, sampleCount: Int) {
+        self.medianMeters = medianMeters
+        self.sampleCount = sampleCount
+    }
 }
 
-enum RangingError: Error, Equatable {
+public enum RangingError: Error, Equatable {
     case permissionDenied
     case unsupported
     case sessionFailed(String)

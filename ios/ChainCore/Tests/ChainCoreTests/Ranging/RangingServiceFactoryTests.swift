@@ -1,9 +1,8 @@
 import Foundation
 import Testing
-@testable import ChainOfCommand
+@testable import ChainCore
 
-@MainActor
-@Suite("RangingServiceFactory")
+@Suite("RangingServiceFactory.backend")
 struct RangingServiceFactoryTests {
     private let defaults: UserDefaults
 
@@ -13,10 +12,10 @@ struct RangingServiceFactoryTests {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    @Test("Simulator → simulated, regardless of the toggle")
+    @Test("Simulator → simulated, regardless of the toggle or build")
     func simulator() {
         #expect(RangingServiceFactory.backend(defaults: defaults, isSimulator: true, isDebugBuild: false) == .simulated)
-        #expect(RangingServiceFactory.make(localPlayerID: "a", defaults: defaults, isSimulator: true) is SimulatedRangingService)
+        #expect(RangingServiceFactory.backend(defaults: defaults, isSimulator: true, isDebugBuild: true) == .simulated)
     }
 
     @Test("Device with Debug toggle on → simulated")
@@ -28,19 +27,11 @@ struct RangingServiceFactoryTests {
     @Test("Device with toggle off → NearbyInteraction")
     func toggleOff() {
         #expect(RangingServiceFactory.backend(defaults: defaults, isSimulator: false, isDebugBuild: true) == .nearbyInteraction)
-        let service = RangingServiceFactory.make(localPlayerID: "a", defaults: defaults, isSimulator: false, isDebugBuild: true)
-        #expect(service is NearbyInteractionRangingService)
     }
 
     @Test("Toggle ignored in Release")
     func toggleIgnoredInRelease() {
         defaults.set(true, forKey: AppConfig.useSimulatedRangingKey)
         #expect(RangingServiceFactory.backend(defaults: defaults, isSimulator: false, isDebugBuild: false) == .nearbyInteraction)
-    }
-
-    @Test("Tests run in the Simulator, so the default backend is simulated")
-    func defaultInSimulator() {
-        #expect(RangingServiceFactory.isSimulator)
-        #expect(RangingServiceFactory.backend(defaults: defaults) == .simulated)
     }
 }

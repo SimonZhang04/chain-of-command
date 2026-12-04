@@ -34,7 +34,7 @@ Both suites MUST do the following for **every** `*.json` file in `fixtures/`:
 2. **Decode** the file as the type implied by its filename:
    - Go (`server/internal/protocol`, #4): decode into the typed message for
      `type`.
-   - Swift (`ChainOfCommandTests`, #11): `client.*` → `ClientMessage` and
+   - Swift (`ios/ChainCore` tests, #11): `client.*` → `ClientMessage` and
      `server.*` → `ServerMessage`. The result MUST NOT be the `.unknown` case.
 
    If no typed model exists for the type, the test **fails**. Adding a message
@@ -62,9 +62,10 @@ How each suite locates the directory:
 - **Go:** a path relative to the test file, for example
   `filepath.Join("..", "..", "..", "protocol", "fixtures")` from
   `server/internal/protocol`.
-- **Swift:** `protocol/fixtures` is added to the test target as a **folder
-  reference** (a blue folder, copied as a resource) and loaded through
-  `Bundle(for:)`/`Bundle.module`.
+- **Swift:** also a path relative to the test file. The `ChainCore` tests
+  (`ios/ChainCore/Tests/ChainCoreTests`) resolve the repository root from
+  `#filePath` (`RepoPaths`) and read `protocol/fixtures` directly, so no
+  bundling or app build is involved.
 
 ## Consistency of the example data
 

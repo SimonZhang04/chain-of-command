@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ChainOfCommand
+@testable import ChainCore
 
 @MainActor
 @Suite("SimulatedRangingService")
@@ -55,6 +55,24 @@ struct SimulatedRangingServiceTests {
         #expect(a.tokens == b.tokens)
         #expect(a.first != a.second, "Successive windows draw fresh noise")
         #expect(a.first != c.first)
+    }
+
+    @Test("Same seed → identical output across many instances, regardless of peer order")
+    func deterministicAcrossInstances() async throws {
+        // Regression: peers were iterated in Set order, which Swift seeds per
+        // instance, so equal seeds could assign random draws to different peers.
+        let peers = (0..<9).map { "peer-\($0)" }
+        var outputs: [([String: Data], RangingResult)] = []
+        for i in 0..<20 {
+            let sim = service("local", seed: 99)
+            let order = i.isMultiple(of: 2) ? peers : peers.reversed()
+            let tokens = try await sim.prepare(peers: order)
+            outputs.append((tokens, await sim.measure(for: .seconds(1))))
+        }
+        for output in outputs.dropFirst() {
+            #expect(output.0 == outputs[0].0)
+            #expect(output.1 == outputs[0].1)
+        }
     }
 
     @Test("Every prepared peer gets ~10 samples, without needing its token")
