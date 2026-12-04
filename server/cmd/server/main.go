@@ -14,6 +14,7 @@ import (
 	"github.com/SimonZhang04/chain-of-command/server/internal/config"
 	"github.com/SimonZhang04/chain-of-command/server/internal/httpserver"
 	"github.com/SimonZhang04/chain-of-command/server/internal/logging"
+	"github.com/SimonZhang04/chain-of-command/server/internal/room"
 	"github.com/SimonZhang04/chain-of-command/server/internal/ws"
 )
 
@@ -48,13 +49,20 @@ func run() error {
 		return err
 	}
 	router := httpserver.NewRouter(logger, cfg.LogLevel == slog.LevelDebug)
-	wsServer := ws.NewServer(ws.StubHandler{}, ws.Options{Logger: logger})
+	rooms := room.NewManager(room.Config{
+		MinPlayers: cfg.MinPlayers,
+		MaxPlayers: cfg.MaxPlayers,
+	}, logger)
+	wsServer := ws.NewServer(rooms, ws.Options{Logger: logger})
 	wsServer.Register(router)
 
 	err = httpserver.Serve(ctx, ln, router, logger)
 
 	// http.Server.Shutdown doesn't track hijacked (WebSocket) connections,
-	// so close them separately once the listener has stopped.
+	// so close them separately once the listener has stopped: first tell
+	// every player room_closed{server_shutdown}, then flush and close the
+	// sockets.
+	rooms.Shutdown()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), httpserver.ShutdownTimeout)
 	defer cancel()
 	if wsErr := wsServer.Shutdown(shutdownCtx); wsErr != nil && err == nil {
