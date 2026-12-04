@@ -176,7 +176,10 @@ When several errors apply, the server reports the **first** in this order:
    `room_not_found` → `game_in_progress` → `room_full` → `username_taken`.
    Resume only: `unsupported_protocol_version` → `session_not_found`.
 4. Room commands: `not_host` → `invalid_phase` → command-specific errors, in
-   the order each message lists them.
+   the order each message lists them. **Exception:** while a started game is
+   paused (§7.3), every in-game command gets `invalid_phase` first, whoever
+   sends it, so a non-host's `start_detection` during a pause is
+   `invalid_phase`, not `not_host`.
 
 ---
 
@@ -471,9 +474,19 @@ Reclaim your seat after your socket dropped (§7.3), on a new socket.
 5. If a newer attempt appears mid-flight, abandon the old one and don't
    report for it.
 
-**Completion** happens early, when every expected reporter has reported (a
-reporter who disconnects mid-attempt is removed from the expected set), or on
-timeout:
+**Completion** happens early, when every expected reporter has reported, or on
+timeout.
+
+**A player who leaves or drops mid-attempt** is removed from the expected set
+at once, so if everyone else has already reported, the attempt completes
+immediately. Their leaving also pauses the game (§7.3). While paused, the
+server rejects in-game commands, `ni_token` and `ranging_report` included,
+with `invalid_phase`. So reports sent after the drop don't count, and the
+attempt finishes on its timeout with the reports it already has. A player who
+resumes during the attempt can report again (once the game is unpaused), but
+doesn't rejoin the expected set, so they can't hold up completion.
+
+The outcome:
 
 - If fewer than **2** reporters supplied any measurement, the attempt fails:
   `status:"failed"`, `failureReason:"insufficient_data"`, and `order` is

@@ -21,8 +21,9 @@ type Room struct {
 	version int
 	phase   Phase // change ONLY via transitionTo (phase.go)
 	hostID  string
-	players []*player     // join order
-	seating *seatingState // nil in lobby
+	players []*player         // join order
+	seating *seatingState     // nil in lobby
+	attempt *detectionAttempt // running seat-detection attempt, if any (detection.go)
 	closed  bool
 }
 
@@ -155,6 +156,7 @@ func (r *Room) handleLeave(conn ws.Conn) {
 	}
 	r.version++
 	r.broadcast(nil)
+	r.detectionPlayerGone(p)
 }
 
 // handleDisconnect is a dropped socket: the player keeps their seat, marked
@@ -175,6 +177,10 @@ func (r *Room) handleDisconnect(conn ws.Conn) {
 	r.manager.logger.Info("player disconnected", "room", r.code, "player", p.id)
 	r.version++
 	r.broadcast(nil)
+	// A dropped player no longer counts as an expected reporter, so they
+	// don't hold up early completion (§8). Their game is paused now, so later
+	// reports are rejected; the attempt then ends on its timeout.
+	r.detectionPlayerGone(p)
 }
 
 // handleResume gives a player their seat back on a new socket (§7.11).
@@ -262,15 +268,23 @@ func (r *Room) handleCommand(conn ws.Conn, msg protocol.Message) {
 		sendError(conn, protocol.CodeNotInRoom, "You are not in a room.", msg.RequestID)
 		return
 	}
-	switch msg.Payload.(type) {
+	switch m := msg.Payload.(type) {
 	case protocol.StartGame:
 		r.handleStartGame(p, msg.RequestID)
+	case protocol.SeatingReady:
+		r.handleSeatingReady(p, msg.RequestID)
+	case protocol.StartDetection:
+		r.handleStartDetection(p, msg.RequestID)
+	case protocol.ClientNiToken:
+		r.handleNiToken(p, msg.RequestID, m)
+	case protocol.RangingReport:
+		r.handleRangingReport(p, msg.RequestID, m)
 	default:
 		if r.paused() {
 			sendError(conn, protocol.CodeInvalidPhase, pausedMessage, msg.RequestID)
 			return
 		}
-		// The seating commands arrive in #8 and #9.
+		// The seat adjustment commands (swap, mirror) arrive in #9.
 		sendError(conn, protocol.CodeInvalidPhase, "not implemented", msg.RequestID)
 	}
 }
@@ -343,9 +357,10 @@ func (r *Room) close(reason string, skip *player) {
 	r.destroy()
 }
 
-// destroy detaches every player, revokes their sessions, cancels grace
-// timers, unregisters the room and stops the actor.
+// destroy detaches every player, revokes their sessions, cancels grace and
+// detection timers, unregisters the room and stops the actor.
 func (r *Room) destroy() {
+	r.stopDetection()
 	for _, p := range r.players {
 		r.manager.detach(p.conn, r)
 		r.revokeSession(p)
@@ -363,6 +378,16 @@ func (r *Room) removePlayer(target *player) {
 		}
 	}
 	r.players = kept
+}
+
+// playerByID returns the player with this ID, if they're in the room.
+func (r *Room) playerByID(id string) *player {
+	for _, p := range r.players {
+		if p.id == id {
+			return p
+		}
+	}
+	return nil
 }
 
 // playerByToken returns the player with this (non-revoked) session token.
