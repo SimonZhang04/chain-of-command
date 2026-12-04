@@ -7,7 +7,7 @@ import Observation
 @Observable
 public final class GameSession {
     /// Requests that show a loading state until the server responds.
-    public enum RequestKind: Equatable, Sendable {
+    public enum RequestKind: Hashable, Sendable {
         case createRoom, joinRoom, startGame
     }
 
@@ -23,6 +23,18 @@ public final class GameSession {
     public private(set) var pendingRequest: RequestKind?
     /// Shown to the player; set to `nil` to dismiss.
     public var lastError: UserFacingError?
+    /// Requests whose errors a screen is showing inline right now (e.g. the
+    /// join sheet shows `join_room` errors next to the code field).
+    public var inlineErrorRequests: Set<RequestKind> = []
+
+    /// The error the root should show as an alert: `lastError`, unless a
+    /// screen is showing it inline. (SwiftUI can't present a root alert over
+    /// an open sheet anyway.)
+    public var alertError: UserFacingError? {
+        guard let lastError else { return nil }
+        if let request = lastError.request, inlineErrorRequests.contains(request) { return nil }
+        return lastError
+    }
 
     /// Receives `ni_token` messages (the detection coordinator, #17).
     @ObservationIgnored public var niTokenHandler: (@MainActor (ServerMessage.ServerNIToken) -> Void)?
