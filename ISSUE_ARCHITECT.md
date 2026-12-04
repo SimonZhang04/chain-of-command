@@ -60,6 +60,16 @@ NearbyInteraction needs physical UWB-capable iPhones: the iOS Simulator has no U
   - not design around a particular limit;
   - not add the batching follow-ups (a "begin sampling" broadcast, slot-scaled windows, a frozen participant list) unless #28 has decided they're needed.
 
+## Temporary Milestone 1 Behaviour
+
+Some M1 behaviour is a deliberate shortcut that will be replaced. Issues must not build on it.
+
+- **Host leaving closes the room — temporary.** In M1, when the host leaves or disconnects, the room closes for everyone (`room_closed{reason:"host_left"}`). The intended design is in #30: in the lobby the host migrates to the earliest-joined remaining player; once the game has started the host **never changes** and the room is **never closed**, the host is marked `connected: false` and the room waits for them. Until #30 closes, any issue that touches room lifecycle, leaving/disconnects, host-only commands, or the `room_closed`/`isHost` handling on either side must:
+  - link #30 and `docs/architecture.md` §9 in its Context;
+  - not add features that depend on the room closing when the host leaves (e.g. "host left" end screens, cleanup that assumes a hostless room is gone);
+  - on iOS, derive host-only UI from `isHost` in each `room_state`, never from who created the room;
+  - not implement host migration, transfer-host commands, or reconnect itself (#30 and Milestone 3 own those).
+
 ## Bug Issues
 
 The template above is task-shaped. Bug reports use this structure instead (mirrored by the `Bug report` issue template; keep the References, Owns, and coordination conventions where they apply):

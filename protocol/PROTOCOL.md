@@ -250,6 +250,10 @@ Create a new room with the sender as host.
 - **Effect:**
   - Host → the room closes. Every **other** player receives
     `room_closed{reason:"host_left"}`, and the room is destroyed.
+    **Temporary (M1).** #30 replaces this with host migration in `lobby` and,
+    once the game has started, keeping the host (`connected: false`) and the
+    room open. `host_left` will remain a reserved `reason` value. Clients must
+    follow `isHost` in every `room_state` rather than assume it never changes.
   - Non-host in `lobby` → removed from `players`, and the others receive
     `room_state`.
   - Non-host in `seating` or later → marked `connected: false` and keeps

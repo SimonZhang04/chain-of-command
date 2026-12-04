@@ -433,6 +433,19 @@ A sample clamped to `0` will be dropped by the server's `(0, 20]` filter. With
 | Last player leaves | Room destroyed. | Room destroyed. |
 | Server shuts down | `room_closed{reason:"server_shutdown"}`, then sockets close. | Same. |
 
+**The host row is temporary (M1 only), not the intended design.** The intended
+behaviour is tracked in #30:
+
+- **Lobby:** the host migrates to the earliest-joined remaining player, and the
+  room stays open.
+- **Seating and later (game started):** the host never changes and the room is
+  never closed. The host is marked `connected: false` like any other player, and
+  the room waits for them. Host-only commands are unavailable meanwhile.
+
+Don't build features that rely on the room closing when the host leaves, such as
+"host left" end-of-game flows or cleanup that assumes a room without its host is
+gone. Check every snapshot's `isHost` rather than caching who the host is.
+
 A disconnected player can't come back in M1. A player marked
 `connected: false` is not an expected detection reporter and can't receive
 tokens. Other phones can't measure them either, since their app isn't running.
@@ -474,8 +487,9 @@ backgrounding during a game (penalties, exploits) is a Milestone 3 decision.
 - **No reconnect.** A dropped socket means that player is gone for this game
   (they keep their seat as `connected: false` after the game starts).
   `sessionToken` is reserved for this.
-- **No host migration.** If the host leaves or disconnects, the room closes for
-  everyone.
+- **No host migration (temporary).** If the host leaves or disconnects, the room
+  closes for everyone. This will be replaced by host migration in the lobby, and
+  by keeping the host and the room once the game has started (#30, §9).
 - **No kicking**, no spectators, no rejoining after the game starts
   (`game_in_progress`).
 - **No server-side rate limiting.**
