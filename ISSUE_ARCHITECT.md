@@ -75,6 +75,14 @@ A **dropped socket is not a leave** (`protocol/PROTOCOL.md` §7.3, §7.11, `docs
   - not design around players being removed mid-game, the room closing when the host leaves, or a disconnect being permanent;
   - include a test for a dropped player resuming mid-way, if the feature keeps per-player state.
 
+## Seating Convention: Seat Slots, No Host Anchor
+
+`seating.order` lists players clockwise, and **each index is a stable seat slot**. No player is pinned to an index; **the host's seat is not special**, and the host is treated like any other player in all seating logic (`docs/architecture.md` §6). Any issue touching seating, detection, swaps, mirror or the seating screen must follow this:
+  - Never assume or enforce `order[0] == hostPlayerId`, and never rotate an order to put the host (or anyone) first.
+  - A swap exchanges exactly two entries; every other index stays the same, the host included (`seating.Swap`).
+  - Re-detection lines the result up with the expected order (`seating.Solve`/`Orient` with `previous`); after a known swap, pass `seating.Swap(previous, a, b)`, not the pre-swap order.
+  - On iOS, the local rotation is relative to seat slots ("where slot 0 is drawn"), never to a player. Keep it across updates; only players who changed slot should move on screen.
+
 ## Bug Issues
 
 The template above is task-shaped. Bug reports use this structure instead (mirrored by the `Bug report` issue template; keep the References, Owns, and coordination conventions where they apply):

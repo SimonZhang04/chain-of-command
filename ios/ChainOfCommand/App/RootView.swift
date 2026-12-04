@@ -20,10 +20,10 @@ struct RootView: View {
             .alert(
                 "Chain of Command",
                 isPresented: Binding(
-                    get: { session.lastError != nil },
+                    get: { session.alertError != nil },
                     set: { if !$0 { session.lastError = nil } }
                 ),
-                presenting: session.lastError
+                presenting: session.alertError
             ) { _ in
                 Button("OK", role: .cancel) {}
             } message: { error in
@@ -34,7 +34,7 @@ struct RootView: View {
     @ViewBuilder private var content: some View {
         switch session.screen {
         case .title:
-            TitlePlaceholderView()
+            TitleView(session: session)
         case .lobby:
             LobbyPlaceholderView()
         case .seating:

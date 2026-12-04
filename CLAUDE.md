@@ -12,4 +12,6 @@ The application is built natively for iOS using Swift and SwiftUI. It is designe
 
 # Server Component
 
-The tech stack for the server component is still undecided, and can be flexible to the needs of the project.
+The server is implemented in Go (Gin for HTTP, WebSocket for real-time messaging) and is the authoritative game server: clients send intents, the server validates them and broadcasts full `room_state` snapshots to every player in a room. Each room runs as a single-goroutine actor owning all room state, and all state lives in memory (no persistence yet).
+
+The wire contract is shared by the server and iOS app and lives in `protocol/PROTOCOL.md`, with one JSON fixture per message in `protocol/fixtures/` used as a contract test by both the Go and Swift test suites. The server can be run locally with `docker-compose.yml`. See `docs/architecture.md` for the full architecture and `Milestones.md` for current scope.

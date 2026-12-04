@@ -1,27 +1,8 @@
 import ChainCore
 import SwiftUI
 
-// Placeholders until the real screens land: Title (#13), Lobby (#14),
-// Seating (#16). Each only reads the session and calls its intents.
-
-/// Stand-in for the Title screen (#13). Long-press the title for Debug Settings.
-struct TitlePlaceholderView: View {
-    #if DEBUG
-    @State private var isShowingDebugSettings = false
-    #endif
-
-    var body: some View {
-        Text("Chain of Command")
-            .font(.largeTitle.bold())
-            .accessibilityIdentifier("root.title")
-            #if DEBUG
-            .onLongPressGesture { isShowingDebugSettings = true }
-            .accessibilityHint("Long-press to open debug settings")
-            .sheet(isPresented: $isShowingDebugSettings) { DebugSettingsView() }
-            #endif
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
+// Placeholders until the real screens land: Lobby (#14), Seating (#16).
+// Each only reads the session and calls its intents.
 
 /// Stand-in for the Lobby screen (#14).
 struct LobbyPlaceholderView: View {

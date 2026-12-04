@@ -57,8 +57,9 @@ func (r *Room) transitionTo(to Phase) error {
 	return nil
 }
 
-// enterSeating initialises seating: everyone in join order (so the host is
-// at index 0), nobody ready, and no detection attempt yet.
+// enterSeating initialises seating: everyone in join order (an arbitrary
+// first assignment of seat slots; no player is pinned to an index), nobody
+// ready, and no detection attempt yet.
 func (r *Room) enterSeating() {
 	order := make([]string, len(r.players))
 	for i, p := range r.players {
