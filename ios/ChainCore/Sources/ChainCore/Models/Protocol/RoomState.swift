@@ -21,6 +21,13 @@ public struct PlayerInfo: Codable, Sendable, Equatable, Identifiable {
     public var username: String
     public var isHost: Bool
     public var connected: Bool
+
+    public init(id: String, username: String, isHost: Bool, connected: Bool) {
+        self.id = id
+        self.username = username
+        self.isHost = isHost
+        self.connected = connected
+    }
 }
 
 /// PROTOCOL.md §4.3.
