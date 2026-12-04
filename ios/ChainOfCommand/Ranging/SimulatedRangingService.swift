@@ -49,7 +49,9 @@ final class SimulatedRangingService: RangingService {
     func prepare(peers: [String]) async throws -> [String: Data] {
         self.peers = Set(peers).subtracting([localPlayerID])
         var tokens: [String: Data] = [:]
-        for peer in self.peers {
+        // Sorted, not Set order: Swift seeds each Set's iteration order per
+        // instance, which would hand the same random draws to different peers.
+        for peer in sortedPlayerIDs(self.peers) {
             tokens[peer] = Data((0..<32).map { _ in UInt8.random(in: .min ... .max, using: &rng) })
         }
         return tokens
@@ -67,7 +69,7 @@ final class SimulatedRangingService: RangingService {
             try? await Task.sleep(for: window * timeScale)
         }
         var samples: [String: [Double]] = [:]
-        for peer in peers {
+        for peer in sortedPlayerIDs(peers) {
             let truth = trueDistance(to: peer)
             samples[peer] = (0..<samplesPerWindow).map { _ in
                 max(0, truth + noiseSigmaMeters * rng.nextGaussian())
