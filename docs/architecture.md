@@ -449,7 +449,7 @@ A sample clamped to `0` will be dropped by the server's `(0, 20]` filter. With
 | Situation | Lobby | Seating (and later) |
 |---|---|---|
 | Non-host sends `leave_room` or disconnects | Removed from `players`, snapshot broadcast. | Stays in `players` and `seating.order` with `connected: false`, snapshot broadcast. |
-| Host sends `leave_room` or disconnects | Room closed: everyone else receives `room_closed{reason:"host_left"}`. | Same. |
+| Host sends `leave_room` or disconnects | Removed from `players`. Host passes to the earliest-joined remaining player, snapshot broadcast. | Room closed: everyone else receives `room_closed{reason:"host_left"}`. The host never changes once the game has started. |
 | Last player leaves | Room destroyed. | Room destroyed. |
 | Server shuts down | `room_closed{reason:"server_shutdown"}`, then sockets close. | Same. |
 
@@ -494,8 +494,11 @@ backgrounding during a game (penalties, exploits) is a Milestone 3 decision.
 - **No reconnect.** A dropped socket means that player is gone for this game
   (they keep their seat as `connected: false` after the game starts).
   `sessionToken` is reserved for this.
-- **No host migration.** If the host leaves or disconnects, the room closes for
-  everyone.
+- **No host migration once the game has started.** In the lobby the host passes
+  to the next player in join order. After `start_game`, the host leaving or
+  disconnecting closes the room for everyone.
+- **No saved state for leavers.** A player who leaves or drops may join again
+  only in the lobby, as a new player.
 - **No kicking**, no spectators, no rejoining after the game starts
   (`game_in_progress`).
 - **No server-side rate limiting.**

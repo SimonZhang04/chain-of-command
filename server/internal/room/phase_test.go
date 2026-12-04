@@ -339,3 +339,31 @@ func TestIntegrationStartGame(t *testing.T) {
 		t.Errorf("order %v", sa.Seating.Order)
 	}
 }
+
+func TestMigratedHostCanStartGame(t *testing.T) {
+	m := newTestManager(t, defaultTestConfig)
+	_, conns := setupRoom(t, m, "Alice", "Bob", "Carol")
+	alice, bob, carol := conns[0], conns[1], conns[2]
+
+	send(m, alice, "", protocol.LeaveRoom{})
+	assertHost(t, expectState(t, bob), "Bob")
+	carol.take()
+
+	// The old host's socket is no longer in the room.
+	send(m, alice, "r0", protocol.StartGame{})
+	expectError(t, alice, protocol.CodeNotInRoom, "r0")
+	// Only the new host may start.
+	send(m, carol, "r1", protocol.StartGame{})
+	expectError(t, carol, protocol.CodeNotHost, "r1")
+
+	send(m, bob, "", protocol.StartGame{})
+	s := expectState(t, bob)
+	expectState(t, carol)
+	if s.Phase != string(PhaseSeating) || s.Seating == nil {
+		t.Fatalf("phase %q seating %v, want seating", s.Phase, s.Seating)
+	}
+	if s.Seating.Order[0] != s.HostPlayerID {
+		t.Errorf("order[0] = %s, want new host %s", s.Seating.Order[0], s.HostPlayerID)
+	}
+	assertHost(t, s, "Bob")
+}

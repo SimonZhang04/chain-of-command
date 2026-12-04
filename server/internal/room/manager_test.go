@@ -239,7 +239,7 @@ func TestNonHostLeaveAndDisconnect(t *testing.T) {
 	}
 }
 
-func TestHostLeaveClosesRoom(t *testing.T) {
+func TestHostLeaveMigratesHost(t *testing.T) {
 	for _, viaDisconnect := range []bool{false, true} {
 		name := "leave_room"
 		if viaDisconnect {
@@ -255,27 +255,60 @@ func TestHostLeaveClosesRoom(t *testing.T) {
 			} else {
 				send(m, alice, "", protocol.LeaveRoom{})
 			}
-			expectNothing(t, alice)
-			expectClosed(t, bob, protocol.ReasonHostLeft)
-			expectClosed(t, carol, protocol.ReasonHostLeft)
-			if n := m.roomCount(); n != 0 {
-				t.Errorf("roomCount = %d, want 0", n)
+			expectNothing(t, alice) // the leaver receives nothing
+
+			// Bob (earliest remaining joiner) is host; nobody gets room_closed.
+			sb, sc := expectState(t, bob), expectState(t, carol)
+			if !reflect.DeepEqual(sb, sc) {
+				t.Fatal("snapshots differ")
+			}
+			if sb.Version != 4 || !reflect.DeepEqual(usernames(sb), []string{"Bob", "Carol"}) {
+				t.Errorf("after host left: version %d players %v", sb.Version, usernames(sb))
+			}
+			assertHost(t, sb, "Bob")
+			if n := m.roomCount(); n != 1 {
+				t.Errorf("roomCount = %d, want 1", n)
 			}
 
-			// The code no longer resolves.
-			d := newFakeConn()
-			send(m, d, "r", joinReq(code, "Dave"))
-			expectError(t, d, protocol.CodeRoomNotFound, "r")
-
-			// Former members are detached: leave is a silent no-op, room
-			// commands get not_in_room, and they may create again.
+			// Host passes again in join order when the new host leaves.
 			send(m, bob, "", protocol.LeaveRoom{})
 			expectNothing(t, bob)
-			send(m, bob, "r2", protocol.StartGame{})
-			expectError(t, bob, protocol.CodeNotInRoom, "r2")
-			send(m, carol, "", createReq("Carol"))
-			expectJoined(t, carol)
+			s := expectState(t, carol)
+			if s.Version != 5 || !reflect.DeepEqual(usernames(s), []string{"Carol"}) {
+				t.Errorf("after second host left: version %d players %v", s.Version, usernames(s))
+			}
+			assertHost(t, s, "Carol")
+
+			if !viaDisconnect {
+				// Nothing is saved for the old host: Alice joins again on the
+				// same socket as a new, non-host player at the end.
+				send(m, alice, "", joinReq(code, "Alice"))
+				j := expectJoined(t, alice)
+				if !reflect.DeepEqual(usernames(j.Room), []string{"Carol", "Alice"}) {
+					t.Errorf("rejoin players %v", usernames(j.Room))
+				}
+				assertHost(t, j.Room, "Carol")
+				assertHost(t, expectState(t, carol), "Carol")
+			}
 		})
+	}
+}
+
+// assertHost checks that exactly the named player is host and that
+// hostPlayerId agrees.
+func assertHost(t *testing.T, rs protocol.RoomState, name string) {
+	t.Helper()
+	hosts := 0
+	for _, p := range rs.Players {
+		if p.IsHost {
+			hosts++
+			if p.Username != name || rs.HostPlayerID != p.ID {
+				t.Errorf("host is %s (hostPlayerId %s, id %s), want %s", p.Username, rs.HostPlayerID, p.ID, name)
+			}
+		}
+	}
+	if hosts != 1 {
+		t.Errorf("%d hosts, want exactly 1", hosts)
 	}
 }
 

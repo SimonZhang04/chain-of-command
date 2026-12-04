@@ -74,7 +74,7 @@ fields, new phases, new message types) keep version 1.
 | `code` | string | yes | 4-character room code, always uppercase. |
 | `version` | int | yes | Starts at `1` when the room is created and increases by exactly 1 on every state change. Clients MUST discard snapshots whose `version` is ≤ the last one applied for this room. |
 | `phase` | string | yes | `"lobby"` or `"seating"` in M1. Open enum (§3). |
-| `hostPlayerId` | string | yes | ID of the host. Never changes in M1. |
+| `hostPlayerId` | string | yes | ID of the host. Changes only in `lobby`, when the host leaves (§7.3). Never changes once the game has started. |
 | `minPlayers` | int | yes | Connected players needed to start. Server config. |
 | `maxPlayers` | int | yes | Room capacity. Server config. |
 | `players` | `[PlayerInfo]` | yes | **In join order.** The host is always first. |
@@ -248,8 +248,15 @@ Create a new room with the sender as host.
 
 - **Sender:** any player.
 - **Effect:**
-  - Host → the room closes. Every **other** player receives
-    `room_closed{reason:"host_left"}`, and the room is destroyed.
+  - Host in `lobby` → removed from `players`, and the host passes to the
+    remaining player who joined earliest. The others receive `room_state`
+    with the new `hostPlayerId`/`isHost`. If nobody remains, the room is
+    destroyed. Clients must read `isHost` from every `room_state`, since it can
+    change in the lobby.
+  - Host in `seating` or later → the room closes. Every **other** player
+    receives `room_closed{reason:"host_left"}`, and the room is destroyed.
+  - Nothing is saved for a player who leaves or disconnects. They may join
+    again (lobby only) as a new player with a new `playerId`.
   - Non-host in `lobby` → removed from `players`, and the others receive
     `room_state`.
   - Non-host in `seating` or later → marked `connected: false` and keeps
@@ -443,7 +450,7 @@ the triggering joiner gets `room_joined` instead. Players with
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `reason` | string | yes | `"host_left"` \| `"server_shutdown"`. Open enum. |
+| `reason` | string | yes | `"host_left"` (host left after the game started) \| `"server_shutdown"`. Open enum. |
 
 After this message the recipient is no longer in any room. On `host_left` the
 socket stays open. On `server_shutdown` the server closes the socket next.

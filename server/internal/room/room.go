@@ -21,7 +21,7 @@ type Room struct {
 	version int
 	phase   Phase // change ONLY via transitionTo (phase.go)
 	hostID  string
-	players []*player     // join order; the host is first
+	players []*player     // join order
 	seating *seatingState // nil in lobby
 	closed  bool
 }
@@ -115,7 +115,9 @@ func (r *Room) handleLeave(conn ws.Conn) {
 	if p == nil {
 		return
 	}
-	if p.id == r.hostID {
+	if p.id == r.hostID && r.phase != PhaseLobby {
+		// Once the game has started the host never changes: the room
+		// closes instead.
 		r.close(protocol.ReasonHostLeft, p)
 		return
 	}
@@ -129,6 +131,12 @@ func (r *Room) handleLeave(conn ws.Conn) {
 	if r.connectedCount() == 0 {
 		r.destroy()
 		return
+	}
+	if p.id == r.hostID {
+		// Lobby host migration: the earliest-joined remaining player
+		// becomes host. Nothing is saved for the leaver; they may join
+		// again as a new player.
+		r.hostID = r.players[0].id
 	}
 	r.version++
 	r.broadcast(nil)
@@ -182,9 +190,8 @@ func (r *Room) connectedCount() int {
 	return n
 }
 
-// close sends room_closed{reason} to every connected player except skip
-// (the leaving host, who receives nothing), detaches everyone and
-// destroys the room.
+// close sends room_closed{reason} to every connected player except skip,
+// detaches everyone and destroys the room.
 func (r *Room) close(reason string, skip *player) {
 	msg := protocol.Message{Payload: protocol.RoomClosed{Reason: reason}}
 	for _, p := range r.players {
