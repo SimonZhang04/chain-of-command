@@ -1,0 +1,107 @@
+import Foundation
+import Testing
+@testable import ChainCore
+
+@MainActor
+@Suite("SeatingViewModel")
+struct SeatingViewModelTests {
+    private static func players(_ n: Int, disconnected: Set<Int> = []) -> [PlayerInfo] {
+        (0..<n).map { PlayerInfo(id: "p\($0)", username: "Player \($0)", isHost: $0 == 0, connected: !disconnected.contains($0)) }
+    }
+
+    private func session(
+        players: [PlayerInfo], order: [String]? = nil, ready: [String] = [],
+        detection: DetectionState = .init(status: .pending, attemptId: 0, windowMs: 2000),
+        me: String, version: Int = 1
+    ) -> GameSession {
+        let session = GameSession.preview(.title)
+        let room = RoomState(code: "KXQT", version: version, phase: .seating, hostPlayerId: "p0",
+                             minPlayers: 2, maxPlayers: 10, players: players,
+                             seating: SeatingState(order: order ?? players.map(\.id), readyPlayerIds: ready, detection: detection))
+        session.handle(.roomJoined(.init(playerId: me, sessionToken: "t", room: room)))
+        return session
+    }
+
+    @Test("Banner text for each detection status", arguments: [
+        (DetectionState(status: .pending, attemptId: 0, windowMs: 2000), false, "Waiting for the host to detect seats"),
+        (DetectionState(status: .pending, attemptId: 0, windowMs: 2000), true, "1/3 players ready"),
+        (DetectionState(status: .detecting, attemptId: 1, windowMs: 2000), false, "Detecting positions… keep phones on the table"),
+        (DetectionState(status: .complete, attemptId: 1, windowMs: 2000, missingPairs: 0), false, "Positions detected"),
+        (DetectionState(status: .complete, attemptId: 1, windowMs: 2000, missingPairs: 2), false,
+         "Some distances couldn't be measured. Check the circle and adjust if needed."),
+    ])
+    func banner(detection: DetectionState, asHost: Bool, text: String) {
+        let vm = SeatingViewModel(session: session(players: Self.players(3), ready: ["p1"], detection: detection,
+                                                   me: asHost ? "p0" : "p1"))
+        #expect(vm.banner?.text == text)
+    }
+
+    @Test("Failed banner maps the reason to friendly text")
+    func failedBanner() {
+        let insufficient = SeatingViewModel(session: session(
+            players: Self.players(3),
+            detection: .init(status: .failed, attemptId: 2, windowMs: 2000, failureReason: .insufficientData), me: "p1"))
+        #expect(insufficient.banner?.style == .failure)
+        #expect(insufficient.banner?.text.hasPrefix("Couldn't detect positions. Not enough phones") == true)
+        let solver = SeatingViewModel(session: session(
+            players: Self.players(3),
+            detection: .init(status: .failed, attemptId: 2, windowMs: 2000, failureReason: .solverError), me: "p1"))
+        #expect(solver.banner?.text.contains("Something went wrong") == true)
+    }
+
+    @Test("Ready count counts only connected players")
+    func readyCount() {
+        let vm = SeatingViewModel(session: session(players: Self.players(4, disconnected: [3]), ready: ["p0", "p3"], me: "p0"))
+        #expect(vm.readyCountText == "1/3 players ready")
+    }
+
+    @Test("Seats follow order (slots), flagging you, the host and disconnected players")
+    func seats() {
+        let vm = SeatingViewModel(session: session(
+            players: Self.players(4, disconnected: [2]), order: ["p2", "p0", "p3", "p1"], me: "p3"))
+        let seats = vm.seats
+        #expect(seats.map(\.id) == ["p2", "p0", "p3", "p1"])
+        #expect(seats.map(\.slot) == [0, 1, 2, 3])
+        #expect(seats.filter(\.isYou).map(\.id) == ["p3"])
+        #expect(seats.filter(\.isHost).map(\.id) == ["p0"], "the host isn't pinned to slot 0")
+        #expect(seats.filter { !$0.isConnected }.map(\.id) == ["p2"])
+        #expect(seats[1].accessibilityLabel == "Player 0, seat 2 of 4, host")
+        #expect(seats[2].accessibilityLabel == "Player 3, seat 3 of 4, you")
+        #expect(seats[0].accessibilityLabel == "Player 2, seat 1 of 4, disconnected")
+    }
+
+    @Test("Only the host gets the control area; others see the caption")
+    func hostControls() {
+        #expect(SeatingViewModel(session: session(players: Self.players(3), me: "p0")).showsHostControls)
+        let guest = SeatingViewModel(session: session(players: Self.players(3), me: "p2"))
+        #expect(!guest.showsHostControls)
+        #expect(guest.nonHostCaption == "The host is arranging seats")
+    }
+
+    @Test("Initial rotation puts your seat at the bottom, once; later order changes keep it")
+    func rotationIsLocalAndSticky() {
+        let s = session(players: Self.players(5), me: "p2")
+        let vm = SeatingViewModel(session: s)
+        vm.placeInitialRotationIfNeeded()
+        let initial = vm.localRotation
+        #expect(initial == SeatLayout.defaultRotation(localSlot: 2, count: 5))
+        #expect(vm.hasPlacedRotation)
+
+        // A swap moves the local player to another slot: rotation is untouched.
+        var room = s.room!
+        room.version = 2
+        room.seating!.order = ["p0", "p1", "p4", "p3", "p2"]
+        s.handle(.roomState(room))
+        vm.placeInitialRotationIfNeeded()
+        #expect(vm.localRotation == initial)
+        #expect(vm.seats.first { $0.isYou }?.slot == 4)
+    }
+
+    @Test("Header shows the code and player count")
+    func header() {
+        let vm = SeatingViewModel(session: session(players: Self.players(6), me: "p1"))
+        #expect(vm.code == "KXQT")
+        #expect(vm.playerCountText == "6 players")
+        #expect(vm.seatCount == 6)
+    }
+}

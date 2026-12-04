@@ -1,0 +1,130 @@
+import Foundation
+import Observation
+
+/// What the seating screen shows (#16), derived from the session's snapshot.
+/// Read-only rendering: detection wiring is #17, host interactions are #18.
+@MainActor
+@Observable
+public final class SeatingViewModel {
+    /// One player's dot on the circle.
+    public struct Seat: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let username: String
+        /// Index in `seating.order`: a stable seat slot (not tied to the host).
+        public let slot: Int
+        public let isYou: Bool
+        public let isHost: Bool
+        public let isConnected: Bool
+        /// "Alice, seat 3 of 6" (1-based, clockwise), plus "you"/"host"/"disconnected".
+        public let accessibilityLabel: String
+    }
+
+    /// The detection status banner.
+    public struct Banner: Equatable, Sendable {
+        public enum Style: Equatable, Sendable { case info, progress, success, warning, failure }
+        public let style: Style
+        public let text: String
+    }
+
+    /// Where slot 0 is drawn, in degrees clockwise from 12 o'clock. Local to
+    /// this phone: set once (own seat at the bottom) and never changed by
+    /// snapshots. #18 adds the rotate gesture.
+    public var localRotation: Double = 0
+    public private(set) var hasPlacedRotation = false
+
+    @ObservationIgnored private let session: GameSession
+
+    public init(session: GameSession) {
+        self.session = session
+    }
+
+    private var room: RoomState? { session.room }
+    private var seating: SeatingState? { room?.seating }
+
+    // MARK: Header
+
+    public var code: String { room?.code ?? "" }
+    public var playerCountText: String {
+        let n = seating?.order.count ?? 0
+        return n == 1 ? "1 player" : "\(n) players"
+    }
+
+    // MARK: Seats
+
+    public var seatCount: Int { seating?.order.count ?? 0 }
+
+    /// Seats in clockwise slot order (the order VoiceOver reads them).
+    public var seats: [Seat] {
+        guard let room, let order = seating?.order else { return [] }
+        let byID = Dictionary(room.players.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return order.enumerated().map { slot, id in
+            let player = byID[id]
+            let name = player?.username ?? "Unknown"
+            let isYou = id == session.localPlayerId
+            let isHost = id == room.hostPlayerId
+            let connected = player?.connected ?? false
+            var label = "\(name), seat \(slot + 1) of \(order.count)"
+            if isYou { label += ", you" }
+            if isHost { label += ", host" }
+            if !connected { label += ", disconnected" }
+            return Seat(id: id, username: name, slot: slot, isYou: isYou, isHost: isHost,
+                        isConnected: connected, accessibilityLabel: label)
+        }
+    }
+
+    /// Sets the initial rotation once, when the screen first appears and the
+    /// local player has a seat. Later snapshots never change it.
+    public func placeInitialRotationIfNeeded() {
+        guard !hasPlacedRotation, let order = seating?.order, let me = session.localPlayerId,
+              let slot = order.firstIndex(of: me) else { return }
+        localRotation = SeatLayout.defaultRotation(localSlot: slot, count: order.count)
+        hasPlacedRotation = true
+    }
+
+    // MARK: Status
+
+    public var isHost: Bool { session.isHost }
+    /// Only the host gets the seating control area (#17/#18 fill it).
+    public var showsHostControls: Bool { session.isHost }
+    public let nonHostCaption = "The host is arranging seats"
+
+    /// "N/M players ready": ready players over connected players.
+    public var readyCountText: String {
+        guard let room, let seating else { return "" }
+        let connected = room.players.filter(\.connected)
+        let ready = Set(seating.readyPlayerIds)
+        let readyConnected = connected.filter { ready.contains($0.id) }.count
+        return "\(readyConnected)/\(connected.count) players ready"
+    }
+
+    public var banner: Banner? {
+        guard let detection = seating?.detection else { return nil }
+        switch detection.status {
+        case .pending:
+            return Banner(style: .info, text: isHost ? readyCountText : "Waiting for the host to detect seats")
+        case .detecting:
+            return Banner(style: .progress, text: "Detecting positions… keep phones on the table")
+        case .complete:
+            if let missing = detection.missingPairs, missing > 0 {
+                return Banner(style: .warning,
+                              text: "Some distances couldn't be measured. Check the circle and adjust if needed.")
+            }
+            return Banner(style: .success, text: "Positions detected")
+        case .failed:
+            return Banner(style: .failure, text: "Couldn't detect positions. " + Self.failureText(detection.failureReason))
+        case .unknown:
+            return Banner(style: .info, text: "Seat detection status unavailable")
+        }
+    }
+
+    static func failureText(_ reason: DetectionFailureReason?) -> String {
+        switch reason {
+        case .insufficientData?:
+            "Not enough phones could measure distances. Make sure everyone is on this screen with their phone on the table, then try again."
+        case .solverError?:
+            "Something went wrong working out the seats. Try again."
+        case .unknown?, nil:
+            "Try again."
+        }
+    }
+}
