@@ -21,7 +21,7 @@ type Room struct {
 	version int
 	phase   string
 	hostID  string
-	players []*player // join order; the host is first
+	players []*player // join order
 	closed  bool
 }
 
@@ -114,15 +114,17 @@ func (r *Room) handleLeave(conn ws.Conn) {
 	if p == nil {
 		return
 	}
-	if p.id == r.hostID {
-		r.close(protocol.ReasonHostLeft, p)
-		return
-	}
 	r.removePlayer(p)
 	r.manager.detach(conn, r)
 	if len(r.players) == 0 {
 		r.destroy()
 		return
+	}
+	if p.id == r.hostID {
+		// Host migration: the earliest-joined remaining player becomes
+		// host. Nothing is saved for the leaver; they may join again as a
+		// new player.
+		r.hostID = r.players[0].id
 	}
 	r.version++
 	r.broadcast(nil)
@@ -139,9 +141,8 @@ func (r *Room) handleCommand(conn ws.Conn, msg protocol.Message) {
 	sendError(conn, protocol.CodeInvalidPhase, "not implemented", msg.RequestID)
 }
 
-// close sends room_closed{reason} to every connected player except skip
-// (the leaving host, who receives nothing), detaches everyone and
-// destroys the room.
+// close sends room_closed{reason} to every connected player except skip,
+// detaches everyone and destroys the room.
 func (r *Room) close(reason string, skip *player) {
 	msg := protocol.Message{Payload: protocol.RoomClosed{Reason: reason}}
 	for _, p := range r.players {

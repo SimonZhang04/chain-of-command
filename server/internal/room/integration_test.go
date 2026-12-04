@@ -148,23 +148,41 @@ func TestIntegrationCreateJoinLeave(t *testing.T) {
 		t.Errorf("B after leaving got %s, want not_in_room", code)
 	}
 
-	// A (host) leaves: C gets room_closed{host_left}; the code is gone.
+	// A (host) leaves: C becomes host and the room stays open.
 	a.send(protocol.TypeLeaveRoom, "", struct{}{})
-	if p, ok := c.read().(protocol.RoomClosed); !ok || p.Reason != protocol.ReasonHostLeft {
-		t.Fatalf("C got %+v, want room_closed{host_left}", p)
+	c5 := c.state()
+	if c5.Version != 5 || !reflect.DeepEqual(usernames(c5), []string{"Carol"}) {
+		t.Fatalf("after host left: version %d players %v", c5.Version, usernames(c5))
 	}
-	c.send(protocol.TypeJoinRoom, "c2", joinReq(code, "Carol"))
-	if code := c.errorCode(); code != protocol.CodeRoomNotFound {
-		t.Errorf("join closed room: %s, want room_not_found", code)
+	if len(c5.Players) != 1 || !c5.Players[0].IsHost || c5.HostPlayerID != jc.PlayerID {
+		t.Errorf("C is not host after A left: %+v", c5)
+	}
+
+	// The code still resolves: A joins again as a new, non-host player.
+	a.send(protocol.TypeJoinRoom, "a2", joinReq(code, "Alice"))
+	ja2 := a.joined()
+	if ja2.PlayerID == ja.PlayerID || ja2.Room.HostPlayerID != jc.PlayerID {
+		t.Errorf("rejoin: id %s (old %s), host %s", ja2.PlayerID, ja.PlayerID, ja2.Room.HostPlayerID)
+	}
+	if got := usernames(ja2.Room); !reflect.DeepEqual(got, []string{"Carol", "Alice"}) {
+		t.Errorf("rejoin players %v", got)
+	}
+	c.state()
+
+	// When everyone leaves, the room is destroyed and the code is gone.
+	a.send(protocol.TypeLeaveRoom, "", struct{}{})
+	c.state()
+	c.send(protocol.TypeLeaveRoom, "", struct{}{})
+	c.send(protocol.TypeStartGame, "c4", struct{}{}) // replied to only after the leave is processed
+	if code := c.errorCode(); code != protocol.CodeNotInRoom {
+		t.Errorf("C after leaving got %s, want not_in_room", code)
+	}
+	b.send(protocol.TypeJoinRoom, "b3", joinReq(code, "Bob"))
+	if code := b.errorCode(); code != protocol.CodeRoomNotFound {
+		t.Errorf("join empty room: %s, want room_not_found", code)
 	}
 	if n := m.roomCount(); n != 0 {
 		t.Errorf("roomCount = %d, want 0", n)
-	}
-
-	// The sockets stay usable: C can create a new room.
-	c.send(protocol.TypeCreateRoom, "c3", createReq("Carol"))
-	if j := c.joined(); j.Room.Code == "" || j.Room.Version != 1 {
-		t.Errorf("new room %+v", j.Room)
 	}
 }
 
