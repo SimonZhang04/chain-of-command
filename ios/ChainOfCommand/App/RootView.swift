@@ -1,36 +1,47 @@
+import ChainCore
 import SwiftUI
 
-/// Placeholder root view. Real screens arrive in later issues (#11+).
-///
-/// In Debug builds, long-pressing the title opens ``DebugSettingsView``.
+/// Shows the screen for the session's current state (`GameSession.screen`).
+/// Navigation happens only here: when the server's snapshot changes phase,
+/// every phone switches screens together. Views hold no game logic.
 struct RootView: View {
-    #if DEBUG
-    @State private var isShowingDebugSettings = false
-    #endif
+    @Environment(GameSession.self) private var session
 
     var body: some View {
-        title
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            #if DEBUG
-            .sheet(isPresented: $isShowingDebugSettings) {
-                DebugSettingsView()
+        content
+            .animation(.default, value: session.screen)
+            .alert(
+                "Chain of Command",
+                isPresented: Binding(
+                    get: { session.lastError != nil },
+                    set: { if !$0 { session.lastError = nil } }
+                ),
+                presenting: session.lastError
+            ) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { error in
+                Text(error.message)
             }
-            #endif
     }
 
-    private var title: some View {
-        Text("Chain of Command")
-            .font(.largeTitle.bold())
-            .accessibilityIdentifier("root.title")
-            #if DEBUG
-            .onLongPressGesture {
-                isShowingDebugSettings = true
-            }
-            .accessibilityHint("Long-press to open debug settings")
-            #endif
+    @ViewBuilder private var content: some View {
+        switch session.screen {
+        case .title:
+            TitlePlaceholderView()
+        case .lobby:
+            LobbyPlaceholderView()
+        case .seating:
+            SeatingPlaceholderView()
+        case .paused(let missing):
+            PausedGameView(missing: missing)
+        case .unsupportedPhase:
+            UnsupportedPhaseView()
+        }
     }
 }
 
-#Preview {
-    RootView()
-}
+#Preview("Title") { RootView().environment(GameSession.preview(.title)) }
+#Preview("Lobby") { RootView().environment(GameSession.preview(.lobby)) }
+#Preview("Seating") { RootView().environment(GameSession.preview(.seating)) }
+#Preview("Paused") { RootView().environment(GameSession.preview(.paused)) }
+#Preview("Unsupported phase") { RootView().environment(GameSession.preview(.unsupportedPhase)) }
