@@ -62,17 +62,15 @@ final class FakeSessionFactory {
 struct NearbyInteractionRangingServiceTests {
     let factory = FakeSessionFactory()
 
-    /// `onSleep` runs once per slot, standing in for time passing while sessions range.
+    /// `onSleep` runs once per measurement window, standing in for time passing while sessions range.
     func makeService(
         local: String = "a",
         isSupported: Bool = true,
-        maxConcurrentSessions: Int = 3,
         onSleep: @escaping @MainActor (Duration) async -> Void = { _ in }
     ) -> NearbyInteractionRangingService {
         NearbyInteractionRangingService(
             localPlayerID: local,
             isSupported: isSupported,
-            maxConcurrentSessions: maxConcurrentSessions,
             makeSession: { [factory] in factory.make() },
             sleep: onSleep
         )
@@ -241,43 +239,33 @@ struct NearbyInteractionRangingServiceTests {
         #expect(factory.sessions.allSatisfy { $0.isInvalidated })
     }
 
-    @Test("More peers than the cap → sessions run in scheduled batches, never above the cap")
-    func batching() async throws {
-        let roster = ["a", "b", "c", "d", "e", "f", "g"] // 6 peers, cap 2 → batching
+    @Test("No batching: a full table runs every session at once for the whole window")
+    func fullTableRunsConcurrently() async throws {
+        let roster = (0..<16).map { "p\(String(format: "%02d", $0))" } // MAX_PLAYERS cap: 15 peers
+        let peers = Array(roster.dropFirst())
         var tokens: [String: Data] = [:]
-        var slotsSeen: [Set<String>] = []
-        let service = makeService(maxConcurrentSessions: 2, onSleep: { [factory] _ in
-            let running = Set(roster.dropFirst().filter { factory.session(for: $0, in: tokens).isRunning })
-            slotsSeen.append(running)
-            for peer in running { factory.session(for: peer, in: tokens).emit(.distance(1)) }
+        var runningDuringWindow: Set<String> = []
+        let service = makeService(local: "p00", onSleep: { [factory] _ in
+            runningDuringWindow = Set(peers.filter { factory.session(for: $0, in: tokens).isRunning })
+            for peer in peers { factory.session(for: peer, in: tokens).emit(.distance(1)) }
         })
         tokens = try await service.prepare(peers: roster)
-        let schedule = try #require(service.currentSchedule)
-        #expect(schedule.slotCount > 1)
+        for peer in peers { try service.receiveToken(peerToken(peer), from: peer) }
 
-        for peer in roster.dropFirst() { try service.receiveToken(peerToken(peer), from: peer) }
-        #expect(factory.sessions.allSatisfy { !$0.isRunning }, "Batched sessions wait for their slot")
+        let result = await service.measure(for: .seconds(2))
 
-        let result = await service.measure(for: .seconds(3))
-
-        #expect(slotsSeen.count == schedule.slotCount)
-        for (slot, running) in slotsSeen.enumerated() {
-            #expect(running.count <= 2)
-            #expect(running == schedule.partners(of: "a", inSlot: slot))
-        }
-        #expect(Set(result.measurements.keys) == Set(roster.dropFirst()), "Every peer gets a slot")
-        #expect(factory.sessions.allSatisfy { !$0.isRunning }, "Paused between measurements")
-        #expect(factory.sessions.allSatisfy { !$0.isInvalidated }, "Pausing keeps tokens valid")
+        #expect(runningDuringWindow == Set(peers))
+        #expect(Set(result.measurements.keys) == Set(peers))
+        #expect(factory.sessions.allSatisfy { $0.pauseCount == 0 }, "Nothing is paused")
     }
 
-    @Test("Slot sleeps split the window evenly")
-    func slotDurations() async throws {
+    @Test("measure waits exactly one window")
+    func singleWindowSleep() async throws {
         var durations: [Duration] = []
-        let roster = (0..<10).map { "p\($0)" }
-        let service = makeService(local: "p0", onSleep: { durations.append($0) })
-        _ = try await service.prepare(peers: roster)
-        _ = await service.measure(for: .seconds(6))
-        #expect(durations == [.seconds(2), .seconds(2), .seconds(2)])
+        let service = makeService(onSleep: { durations.append($0) })
+        _ = try await service.prepare(peers: ["b", "c", "d", "e", "f"])
+        _ = await service.measure(for: .milliseconds(2500))
+        #expect(durations == [.milliseconds(2500)])
     }
 
     @Test("NIError codes map to session failures")

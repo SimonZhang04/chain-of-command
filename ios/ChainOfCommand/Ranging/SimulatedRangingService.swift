@@ -93,6 +93,12 @@ final class SimulatedRangingService: RangingService {
     }
 }
 
+/// Sorts player IDs by byte-wise comparison of their UTF-8 encodings
+/// (architecture §8), matching Go's `sort.Strings`. Duplicates collapse.
+func sortedPlayerIDs<S: Sequence<String>>(_ ids: S) -> [String] {
+    Array(Set(ids)).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+}
+
 /// SplitMix64: small, fast, deterministic for a given seed. Not cryptographic.
 struct SeededRandomNumberGenerator: RandomNumberGenerator, Sendable {
     private var state: UInt64

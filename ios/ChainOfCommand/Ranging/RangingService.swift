@@ -23,13 +23,10 @@ protocol RangingService: AnyObject {
     var isSupported: Bool { get }
 
     /// Creates one session per peer and returns the local token (serialized) to send to each peer.
-    /// `peers` must be the full room roster minus the local player, and the same
-    /// set on every phone (the NearbyInteraction batching schedule is derived from it).
     /// Throws ``RangingError/unsupported`` on a device that can't range.
     func prepare(peers: [String]) async throws -> [String: Data]
 
-    /// Supplies a peer's token for its session dedicated to us; starts ranging with that peer
-    /// (immediately, or in its scheduled slot when sessions must be batched).
+    /// Supplies a peer's token for its session dedicated to us; starts ranging with that peer.
     func receiveToken(_ token: Data, from peer: String) throws
 
     /// Collects samples for `window`, returns per-peer median distances. Does not stop sessions.

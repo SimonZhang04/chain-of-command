@@ -91,6 +91,12 @@ struct SimulatedRangingServiceTests {
         #expect(await sim.measure(for: .zero).measurements.isEmpty)
     }
 
+    @Test("IDs sort byte-wise by UTF-8, like Go's sort.Strings")
+    func byteWiseSort() {
+        // Uppercase sorts before lowercase byte-wise; duplicates collapse.
+        #expect(sortedPlayerIDs(["b", "a", "B", "a", "é", "e"]) == ["B", "a", "b", "e", "é"])
+    }
+
     @Test("Gaussian noise has roughly zero mean and unit variance")
     func gaussian() {
         var rng = SeededRandomNumberGenerator(seed: 1)
