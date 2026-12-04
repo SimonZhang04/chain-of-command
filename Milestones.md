@@ -2,7 +2,7 @@ Milestone 1
 MVP Overview
 One player hosts the game/room
 Host a server to make sure that data is consistent
-Title screen 
+Title screen
 Lobby screen
 Position detection screen
 
@@ -12,7 +12,6 @@ Game Hosting and Room Connection
 Host a game
 Create a new room, generate a code for players to join
 Start the game
-
 
 Join a game
 Enter a room code to join the game
@@ -27,7 +26,7 @@ The same host button re-detects player’s positioning
 Give each player the ability to spin/rotate the circle on their own phone (local only, not synced). Updates to the seating from the host keep each player’s rotation and slot the new positions in relative to the host
 Give the host the ability to manually drag players into the correct position
 Milestone 2
-Additional Screens: 
+Additional Screens:
 Event screen: in case there are any events announced to all players
 Each phase should have a different screen
 Seating arrangement screen: Allow players to reference the seating arrangement of players in the current round
@@ -75,7 +74,6 @@ Game Loop
 After the leader confirms the players swapping, repeat the game loop with the passive ability. During the passive ability phase, win conditions should be checked
 During the next nomination phase, the current leader is the leader and is not randomly picked
 
-
 Milestone 3
 Note taking
 Mention usernames (@ username)
@@ -95,8 +93,14 @@ Wiki
 Game rules/manuals
 Role book and tips on how each role could be played
 
+Future: Detection Improvements
+Resolve mirror ambiguity after physical seat swaps (#44)
+This is for games with 6 or under players
+UWB distances fix the seating only up to its mirror image, so comparing the seating before and after swaps can misread who moved (e.g. "A and D swapped" vs "B and C swapped")
+Use each phone's motion sensors to report whether it was carried during the swap window, and pick the reading that matches the players who actually moved
+Continuous UWB tracking during swaps is deferred: session limits (#28), signal dropouts while walking, and it needs a much larger tracking system
+Another alternative only if motion sensor is unfeasible is to limit gameplay to 7 and above players
+
 Technical Considerations
 Nearby Interaction creates pairwise UWB connections, i.e. each device knows its relative distance and direction to each other device. So technically, each phone has its own internal representation of where people are. Will this create problems for a server-hosted game, since which device determines our “ground truth” that is reported to the server? What if many devices have slightly inconsistent distances? This could create weird tiebreaker edge cases where unintended events happen in the game
 UWB reporting becomes very restricted after the app moves to the background: so what do we do when a player closes the app? Do we punish them, since it would make them invisible to the network for a period? How do we prevent these minor exploits?
-
-
