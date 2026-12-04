@@ -264,6 +264,60 @@ iPhones, so M1 doesn't use it.
   and *do* report distances to unsupported players. That is a simulation
   shortcut (#10 relies on it), not real-device behaviour.
 
+### Concurrent session limit (open question, #28)
+
+> **Status: unresolved. It must be measured on physical iPhones (#28) before
+> any issue designs around it.** Until #28 closes, treat everything below as
+> provisional.
+
+Each phone needs one `NISession` per other player, so a full table
+(`MAX_PLAYERS` up to 16) needs up to **15 concurrent sessions per phone**.
+A pair produces distances only while **both** phones run that pair's session.
+
+**Apple publishes no limit.** The `NIError.Code.activeSessionsLimitExceeded`
+docs say only that the maximum "may vary across device type and platform".
+The only measured numbers are third-party reports from 2021 (Apple Developer
+Forums thread 692392):
+
+| Device | iOS | Concurrent sessions per phone |
+|---|---|---|
+| iPhone 11 | — | 2 |
+| iPhone 12 / 12 mini / 12 Pro | 14.8–15.0 | 3 (a 4th failed) |
+
+**What the code does today (#15).** `NearbyInteractionRangingService` assumes
+a limit of `maxConcurrentSessions = 3`. When a room has more peers than that,
+every phone follows the same deterministic `RangingSchedule`:
+- A round robin over the sorted roster is grouped into slots, and the window is
+  split evenly across them.
+- In each slot a phone runs ≤ 3 sessions and pauses the rest.
+- Rooms of ≤ 4 players need no batching; 10 players need 3 slots; 16 players
+  need 5.
+
+**Unverified assumptions (answered by #28):**
+1. The limit on current iPhones is about 3.
+2. **Paused** sessions don't count against it. If they do, batching as
+   designed fails and needs replacing.
+3. A resumed session produces distances quickly enough to be useful within a
+   slot.
+
+**Deferred until #28 reports.** These exist only because of batching. Do
+**not** add them to #8, #17 or any other issue until #28 decides batching is
+needed:
+- **A "begin sampling" broadcast.** Phones currently start measuring when their
+  tokens arrive, which can differ by hundreds of milliseconds, so their slots
+  wouldn't line up. A server broadcast once all tokens are relayed would align
+  them.
+- **A window that scales with the slot count.** With batching, each pair gets
+  only `windowMs ÷ slots`, so the fixed 2 s default thins out quickly (≈ 0.67 s
+  per pair at 10 players). The window and the timeout would need to grow as
+  `slots × slotMs`, with the server owning `k` and `slotMs`.
+- **A participant list frozen at attempt start.** The schedule is derived from
+  the roster, so every phone must pass the identical list to
+  `prepare(peers:)`.
+
+If #28 finds that current iPhones can run a full table's sessions at once,
+batching is unnecessary and none of the above are needed.
+
 ### Solving (server)
 
 1. **Symmetrise.** For each unordered pair {A, B}, take the mean of A→B and
@@ -415,3 +469,6 @@ backgrounding during a game (penalties, exploits) is a Milestone 3 decision.
 - **No server-side rate limiting.**
 - **Distance-only detection.** Mirror ambiguity must be resolved by the host.
 - **No persistence.** All state lives in memory and is lost on restart.
+- **Unknown concurrent-session limit.** How many players can range at once on
+  real iPhones is unmeasured (§7, #28). Detection in rooms of more than 4
+  players depends on the result.
