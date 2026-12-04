@@ -10,6 +10,13 @@ struct RootView: View {
     var body: some View {
         content
             .animation(.default, value: session.screen)
+            .overlay(alignment: .top) {
+                if session.isReconnecting {
+                    ReconnectingBanner()
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.default, value: session.isReconnecting)
             .alert(
                 "Chain of Command",
                 isPresented: Binding(
