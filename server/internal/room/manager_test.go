@@ -204,94 +204,72 @@ func TestCodeCollisionIsRetried(t *testing.T) {
 	}
 }
 
-func TestNonHostLeaveAndDisconnect(t *testing.T) {
-	for _, viaDisconnect := range []bool{false, true} {
-		name := "leave_room"
-		if viaDisconnect {
-			name = "disconnect"
-		}
-		t.Run(name, func(t *testing.T) {
-			m := newTestManager(t, defaultTestConfig)
-			_, conns := setupRoom(t, m, "Alice", "Bob", "Carol")
-			alice, bob, carol := conns[0], conns[1], conns[2]
+// A dropped socket no longer equals leave_room: see resume_test.go.
+func TestNonHostLeave(t *testing.T) {
+	m := newTestManager(t, defaultTestConfig)
+	_, conns := setupRoom(t, m, "Alice", "Bob", "Carol")
+	alice, bob, carol := conns[0], conns[1], conns[2]
 
-			if viaDisconnect {
-				m.OnDisconnect(bob)
-			} else {
-				send(m, bob, "", protocol.LeaveRoom{})
-			}
-			expectNothing(t, bob) // the leaver receives nothing
-			sa, sc := expectState(t, alice), expectState(t, carol)
-			if !reflect.DeepEqual(sa, sc) {
-				t.Error("snapshots differ")
-			}
-			if sa.Version != 4 || !reflect.DeepEqual(usernames(sa), []string{"Alice", "Carol"}) {
-				t.Errorf("after leave: version %d players %v", sa.Version, usernames(sa))
-			}
-			if !viaDisconnect {
-				// Bob is detached and can join again on the same socket.
-				send(m, bob, "", joinReq(sa.Code, "Bob"))
-				if j := expectJoined(t, bob); j.Room.Version != 5 {
-					t.Errorf("rejoin version %d", j.Room.Version)
-				}
-			}
-		})
+	send(m, bob, "", protocol.LeaveRoom{})
+	expectNothing(t, bob) // the leaver receives nothing
+	sa, sc := expectState(t, alice), expectState(t, carol)
+	if !reflect.DeepEqual(sa, sc) {
+		t.Error("snapshots differ")
+	}
+	if sa.Version != 4 || !reflect.DeepEqual(usernames(sa), []string{"Alice", "Carol"}) {
+		t.Errorf("after leave: version %d players %v", sa.Version, usernames(sa))
+	}
+	if n := pendingGrace(m); n != 0 {
+		t.Errorf("%d grace timers pending; leave_room is immediate", n)
+	}
+	// Bob is detached and can join again on the same socket.
+	send(m, bob, "", joinReq(sa.Code, "Bob"))
+	if j := expectJoined(t, bob); j.Room.Version != 5 {
+		t.Errorf("rejoin version %d", j.Room.Version)
 	}
 }
 
+// An explicit leave_room migrates the host at once. A dropped host socket
+// migrates only after the grace period: see resume_test.go.
 func TestHostLeaveMigratesHost(t *testing.T) {
-	for _, viaDisconnect := range []bool{false, true} {
-		name := "leave_room"
-		if viaDisconnect {
-			name = "disconnect"
-		}
-		t.Run(name, func(t *testing.T) {
-			m := newTestManager(t, defaultTestConfig)
-			code, conns := setupRoom(t, m, "Alice", "Bob", "Carol")
-			alice, bob, carol := conns[0], conns[1], conns[2]
+	m := newTestManager(t, defaultTestConfig)
+	code, conns := setupRoom(t, m, "Alice", "Bob", "Carol")
+	alice, bob, carol := conns[0], conns[1], conns[2]
 
-			if viaDisconnect {
-				m.OnDisconnect(alice)
-			} else {
-				send(m, alice, "", protocol.LeaveRoom{})
-			}
-			expectNothing(t, alice) // the leaver receives nothing
+	send(m, alice, "", protocol.LeaveRoom{})
+	expectNothing(t, alice) // the leaver receives nothing
 
-			// Bob (earliest remaining joiner) is host; nobody gets room_closed.
-			sb, sc := expectState(t, bob), expectState(t, carol)
-			if !reflect.DeepEqual(sb, sc) {
-				t.Fatal("snapshots differ")
-			}
-			if sb.Version != 4 || !reflect.DeepEqual(usernames(sb), []string{"Bob", "Carol"}) {
-				t.Errorf("after host left: version %d players %v", sb.Version, usernames(sb))
-			}
-			assertHost(t, sb, "Bob")
-			if n := m.roomCount(); n != 1 {
-				t.Errorf("roomCount = %d, want 1", n)
-			}
-
-			// Host passes again in join order when the new host leaves.
-			send(m, bob, "", protocol.LeaveRoom{})
-			expectNothing(t, bob)
-			s := expectState(t, carol)
-			if s.Version != 5 || !reflect.DeepEqual(usernames(s), []string{"Carol"}) {
-				t.Errorf("after second host left: version %d players %v", s.Version, usernames(s))
-			}
-			assertHost(t, s, "Carol")
-
-			if !viaDisconnect {
-				// Nothing is saved for the old host: Alice joins again on the
-				// same socket as a new, non-host player at the end.
-				send(m, alice, "", joinReq(code, "Alice"))
-				j := expectJoined(t, alice)
-				if !reflect.DeepEqual(usernames(j.Room), []string{"Carol", "Alice"}) {
-					t.Errorf("rejoin players %v", usernames(j.Room))
-				}
-				assertHost(t, j.Room, "Carol")
-				assertHost(t, expectState(t, carol), "Carol")
-			}
-		})
+	// Bob (earliest remaining joiner) is host; nobody gets room_closed.
+	sb, sc := expectState(t, bob), expectState(t, carol)
+	if !reflect.DeepEqual(sb, sc) {
+		t.Fatal("snapshots differ")
 	}
+	if sb.Version != 4 || !reflect.DeepEqual(usernames(sb), []string{"Bob", "Carol"}) {
+		t.Errorf("after host left: version %d players %v", sb.Version, usernames(sb))
+	}
+	assertHost(t, sb, "Bob")
+	if n := m.roomCount(); n != 1 {
+		t.Errorf("roomCount = %d, want 1", n)
+	}
+
+	// Host passes again in join order when the new host leaves.
+	send(m, bob, "", protocol.LeaveRoom{})
+	expectNothing(t, bob)
+	s := expectState(t, carol)
+	if s.Version != 5 || !reflect.DeepEqual(usernames(s), []string{"Carol"}) {
+		t.Errorf("after second host left: version %d players %v", s.Version, usernames(s))
+	}
+	assertHost(t, s, "Carol")
+
+	// Nothing is saved for the old host: Alice joins again on the same
+	// socket as a new, non-host player at the end.
+	send(m, alice, "", joinReq(code, "Alice"))
+	j := expectJoined(t, alice)
+	if !reflect.DeepEqual(usernames(j.Room), []string{"Carol", "Alice"}) {
+		t.Errorf("rejoin players %v", usernames(j.Room))
+	}
+	assertHost(t, j.Room, "Carol")
+	assertHost(t, expectState(t, carol), "Carol")
 }
 
 // assertHost checks that exactly the named player is host and that

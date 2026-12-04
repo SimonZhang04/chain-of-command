@@ -225,7 +225,7 @@ struct GameSessionTests {
         let codes: [ProtocolErrorCode] = [
             .invalidMessage, .unsupportedProtocolVersion, .invalidUsername, .usernameTaken, .roomNotFound,
             .roomFull, .gameInProgress, .alreadyInRoom, .notInRoom, .notHost, .notEnoughPlayers,
-            .invalidPhase, .detectionInProgress, .staleAttempt, .unknownPlayer,
+            .invalidPhase, .detectionInProgress, .staleAttempt, .unknownPlayer, .sessionNotFound,
         ]
         for code in codes {
             let message = UserFacingError.message(for: code)

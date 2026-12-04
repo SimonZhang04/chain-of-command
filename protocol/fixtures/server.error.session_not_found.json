@@ -1,0 +1,8 @@
+{
+  "type": "error",
+  "payload": {
+    "code": "session_not_found",
+    "message": "That session has expired or the room is gone.",
+    "requestId": "c-21"
+  }
+}

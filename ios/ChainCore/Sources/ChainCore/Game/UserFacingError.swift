@@ -44,6 +44,7 @@ public struct UserFacingError: Identifiable, Equatable, Sendable {
         case .detectionInProgress: "Seat detection is still running."
         case .staleAttempt: "That seat detection attempt has already ended."
         case .unknownPlayer: "That player isn't in the room."
+        case .sessionNotFound: "You were away too long and lost your place in the room."
         case .unknown: genericMessage
         }
     }

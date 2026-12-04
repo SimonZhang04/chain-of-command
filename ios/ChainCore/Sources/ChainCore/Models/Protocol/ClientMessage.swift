@@ -6,6 +6,8 @@ public enum ClientMessage: Sendable, Equatable {
     case createRoom(CreateRoom)
     case joinRoom(JoinRoom)
     case leaveRoom
+    /// Reclaim a seat after the socket dropped (PROTOCOL.md §7.11).
+    case resumeSession(ResumeSession)
     case startGame
     case seatingReady
     case startDetection
@@ -20,6 +22,7 @@ public enum ClientMessage: Sendable, Equatable {
         case .createRoom: "create_room"
         case .joinRoom: "join_room"
         case .leaveRoom: "leave_room"
+        case .resumeSession: "resume_session"
         case .startGame: "start_game"
         case .seatingReady: "seating_ready"
         case .startDetection: "start_detection"
@@ -49,6 +52,17 @@ public enum ClientMessage: Sendable, Equatable {
             self.protocolVersion = protocolVersion
             self.roomCode = roomCode
             self.username = username
+        }
+    }
+
+    public struct ResumeSession: Codable, Sendable, Equatable {
+        public var protocolVersion: Int = GameProtocol.protocolVersion
+        /// The `sessionToken` from this player's `room_joined`.
+        public var sessionToken: String
+
+        public init(protocolVersion: Int = GameProtocol.protocolVersion, sessionToken: String) {
+            self.protocolVersion = protocolVersion
+            self.sessionToken = sessionToken
         }
     }
 
@@ -121,6 +135,7 @@ extension ClientEnvelope: Codable {
         case "create_room": message = .createRoom(try c.decode(ClientMessage.CreateRoom.self, forKey: .payload))
         case "join_room": message = .joinRoom(try c.decode(ClientMessage.JoinRoom.self, forKey: .payload))
         case "leave_room": message = .leaveRoom
+        case "resume_session": message = .resumeSession(try c.decode(ClientMessage.ResumeSession.self, forKey: .payload))
         case "start_game": message = .startGame
         case "seating_ready": message = .seatingReady
         case "start_detection": message = .startDetection
@@ -141,6 +156,7 @@ extension ClientEnvelope: Codable {
         switch message {
         case .createRoom(let payload): try c.encode(payload, forKey: .payload)
         case .joinRoom(let payload): try c.encode(payload, forKey: .payload)
+        case .resumeSession(let payload): try c.encode(payload, forKey: .payload)
         case .niToken(let payload): try c.encode(payload, forKey: .payload)
         case .rangingReport(let payload): try c.encode(payload, forKey: .payload)
         case .swapSeats(let payload): try c.encode(payload, forKey: .payload)

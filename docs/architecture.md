@@ -414,6 +414,7 @@ batching is unnecessary and none of the above are needed.
 | `MAX_PLAYERS` | `10` | Room capacity. At most 16, the largest the exact seating solver handles quickly. |
 | `DETECTION_WINDOW_MS` | `2000` | Sampling window sent to clients as `windowMs`. |
 | `DETECTION_TIMEOUT_MS` | `5000` | Hard deadline for an attempt, measured from its start. MUST exceed `windowMs` plus time for the token exchange. |
+| `RECONNECT_GRACE_MS` | `120000` | How long a dropped player keeps their lobby seat, and how long a room with nobody connected survives (§9). |
 
 These are starting values, to be tuned during the physical-device playtest
 (#19). Clients MUST read `windowMs`, `minPlayers` and `maxPlayers` from the
@@ -468,30 +469,43 @@ A sample clamped to `0` will be dropped by the server's `(0, 20]` filter. With
 
 ## 9. Disconnects and leaving (Milestone 1)
 
+A **deliberate leave** (`leave_room`) and a **dropped socket** are different
+(PROTOCOL.md §7.3). Phones drop their socket all the time: iOS closes it
+within seconds of the app being backgrounded, for example while the host
+switches to Messages to send the room code. So a drop keeps the player's
+seat, and they come back with `resume_session` and their `sessionToken`
+(§7.11).
+
 | Situation | Lobby | Seating (and later) |
 |---|---|---|
-| Non-host sends `leave_room` or disconnects | Removed from `players`, snapshot broadcast. | Stays in `players` and `seating.order` with `connected: false`, snapshot broadcast. **Game paused.** |
-| Host sends `leave_room` or disconnects | Removed from `players`. Host passes to the earliest-joined remaining player, snapshot broadcast. | Same as a non-host: stays with `connected: false`, still host. **Game paused.** The host never changes once the game has started. |
-| Last (connected) player leaves | Room destroyed. | Room destroyed. |
+| Player sends `leave_room` | Removed from `players` (host passes to the earliest-joined remaining player), snapshot broadcast. Session revoked. | Stays in `players`/`seating.order` with `connected: false`, still host if host. **Game paused.** Session revoked, so the pause lasts until the room is destroyed. |
+| Player's socket drops | Stays with `connected: false` (still host if host) for the grace period (`RECONNECT_GRACE_MS`, default 2 min). Then removed as for `leave_room`. | Stays with `connected: false`. **Game paused** until they resume. No time limit while the room exists. |
+| Player resumes (`resume_session`) | Back to `connected: true` with the same `playerId`, snapshot broadcast. | Same; the pause ends once everyone is back. |
+| Nobody connected | Room destroyed once every pending grace period has ended (immediately if none is pending). | Same. |
+| Host starts the game | Disconnected lobby players are removed first. | — |
 | Server shuts down | `room_closed{reason:"server_shutdown"}`, then sockets close. | Same. |
 
-**Paused game (temporary).** Once the game has started, the game is paused
-whenever any player is `connected: false`. Every device shows a waiting screen,
-derived from the snapshot (there is no `paused` field), and the server rejects
-all in-game commands with `invalid_phase` (`Room.paused()` in
-`server/internal/room`). This stands in for mid-game reconnect: when reconnect
-exists, a returning player clears the pause. Until then the pause is
-indefinite, and the room lives until no one is connected. New in-game commands
-must check `paused()` first.
+**Paused game.** Once the game has started, the game is paused whenever any
+player is `connected: false`. Every device shows a waiting screen, derived
+from the snapshot (there is no `paused` field), and the server rejects all
+in-game commands with `invalid_phase` (`Room.paused()` in
+`server/internal/room`). A returning player (`resume_session`) clears it. New
+in-game commands must check `paused()` first.
 
-A disconnected player can't come back in M1. A player marked
-`connected: false` is not an expected detection reporter and can't receive
-tokens. Other phones can't measure them either, since their app isn't running.
+**Grace timers** run inside the room actor: the timer only sends a command
+into the room's channel, carrying a generation number so a stale timer (the
+player already resumed or dropped again) does nothing. The timer is
+injectable, so tests never sleep.
 
-Backgrounding: iOS suspends NearbyInteraction (and soon the socket) when the
-app goes to the background. In M1 a backgrounded phone simply contributes no
-data. If its socket drops, it is treated as a disconnect. The policy for
-backgrounding during a game (penalties, exploits) is a Milestone 3 decision.
+A player marked `connected: false` is not an expected detection reporter and
+can't receive tokens. Other phones can't measure them either, since their app
+isn't running.
+
+Backgrounding: iOS suspends NearbyInteraction and the socket when the app goes
+to the background. A backgrounded phone contributes no detection data, and its
+dropped socket is treated as above. The client reconnects and resumes when it
+returns to the foreground (#41). The policy for backgrounding during a game
+(penalties, exploits) is a Milestone 3 decision.
 
 ---
 
@@ -522,15 +536,16 @@ backgrounding during a game (penalties, exploits) is a Milestone 3 decision.
 
 ## 11. Known Milestone 1 limitations
 
-- **No reconnect.** A dropped socket means that player is gone for this game
-  (they keep their seat as `connected: false` after the game starts).
-  `sessionToken` is reserved for this.
+- **Resume only within a server's lifetime.** A dropped player resumes with
+  their `sessionToken` (§9), but sessions live in memory only: a server
+  restart, or a killed app (the client keeps the token in memory), loses them.
 - **No host migration once the game has started.** In the lobby the host passes
   to the next player in join order. After `start_game` the host never changes.
-- **Any disconnect pauses a started game, indefinitely (temporary).** There is
-  no mid-game reconnect yet, so a paused game can't resume (§9).
-- **No saved state for leavers.** A player who leaves or drops may join again
-  only in the lobby, as a new player.
+- **A deliberate `leave_room` pauses a started game indefinitely.** The leaver's
+  session is revoked, so the game can't continue (§9). A *dropped* socket
+  pauses only until the player resumes.
+- **No saved state for leavers.** A player who leaves (or whose lobby grace
+  period runs out) may join again only in the lobby, as a new player.
 - **No kicking**, no spectators, no rejoining after the game starts
   (`game_in_progress`).
 - **No server-side rate limiting.**

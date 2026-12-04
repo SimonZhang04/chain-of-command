@@ -61,14 +61,19 @@ NearbyInteraction needs physical UWB-capable iPhones: the iOS Simulator has no U
   - not design around a particular limit;
   - not add the batching follow-ups (a "begin sampling" broadcast, slot-scaled windows, a frozen participant list) unless #28 has decided they're needed.
 
-## Temporary Behaviour: Paused Games
+## Disconnects, Resume and Paused Games
 
-Until mid-game reconnect exists, **any player (host included) leaving or disconnecting after the game starts pauses the game indefinitely**. The player stays in `players` with `connected: false`, the host never changes, and the room stays open until nobody is connected. "Paused" has no protocol field. It means `phase != lobby` and some player has `connected: false` (`protocol/PROTOCOL.md` §7.3, `docs/architecture.md` §9). Any issue that adds an in-game command, screen or phase must:
+A **dropped socket is not a leave** (`protocol/PROTOCOL.md` §7.3, §7.11, `docs/architecture.md` §9). Phones drop their socket every time the app is backgrounded.
+- **Lobby:** a dropped player keeps their seat (`connected: false`) for a grace period.
+- **In a game:** they keep it indefinitely.
+- **Coming back:** they return with `resume_session`.
+- **Deliberate `leave_room`:** immediate and can't be resumed.
+
+**Paused** means `phase != lobby` and some player has `connected: false`. There's no protocol field for it. A started game is paused until every dropped player resumes. Any issue that adds an in-game command, screen or phase must:
   - on the server, reject the command with `invalid_phase` while `Room.paused()` is true, and test that;
-  - on iOS, show the waiting screen while paused and disable in-game actions; derive this from each `room_state`;
-  - not design around players being removed mid-game or the room closing when the host leaves.
-
-When mid-game reconnect is implemented, it replaces this section.
+  - on iOS, show the waiting screen while paused and disable in-game actions, derived from each `room_state`;
+  - not design around players being removed mid-game, the room closing when the host leaves, or a disconnect being permanent;
+  - include a test for a dropped player resuming mid-way, if the feature keeps per-player state.
 
 ## Seating Convention: Seat Slots, No Host Anchor
 

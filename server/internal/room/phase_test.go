@@ -336,17 +336,23 @@ func TestHostLeavingAfterStartPausesGame(t *testing.T) {
 				t.Errorf("roomCount = %d, want 1", n)
 			}
 
-			// Nobody can get back in yet: no reconnect in M1.
+			// join_room can't get back into a started game; only
+			// resume_session can (resume_test.go).
 			d := newFakeConn()
 			send(m, d, "r", joinReq(code, "Alice"))
 			expectError(t, d, protocol.CodeGameInProgress, "r")
 
-			// Once nobody is connected the room is destroyed.
+			// With nobody connected, the room lives until the last grace
+			// period runs out, then it is destroyed.
 			m.OnDisconnect(bob)
 			expectState(t, carol)
 			m.OnDisconnect(carol)
+			if n := m.roomCount(); n != 1 {
+				t.Errorf("roomCount = %d during grace, want 1", n)
+			}
+			expireGrace(t, m)
 			if n := m.roomCount(); n != 0 {
-				t.Errorf("roomCount = %d, want 0", n)
+				t.Errorf("roomCount = %d after grace, want 0", n)
 			}
 		})
 	}

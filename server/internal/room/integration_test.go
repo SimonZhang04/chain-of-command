@@ -186,18 +186,31 @@ func TestIntegrationCreateJoinLeave(t *testing.T) {
 	}
 }
 
-func TestIntegrationDisconnectLeavesRoom(t *testing.T) {
+// Over a real socket: a dropped player keeps their seat (connected: false),
+// and a new socket resumes it with the session token.
+func TestIntegrationDisconnectKeepsSeatAndResumes(t *testing.T) {
 	_, url := startWSServer(t, defaultTestConfig)
 	a, b := dialClient(t, url), dialClient(t, url)
 	a.send(protocol.TypeCreateRoom, "", createReq("Alice"))
 	code := a.joined().Room.Code
 	b.send(protocol.TypeJoinRoom, "", joinReq(code, "Bob"))
-	b.joined()
+	bobJoined := b.joined()
 	a.state()
 
 	_ = b.c.Close(websocket.StatusNormalClosure, "bye")
-	if s := a.state(); !reflect.DeepEqual(usernames(s), []string{"Alice"}) || s.Version != 3 {
-		t.Errorf("after disconnect: version %d players %v", s.Version, usernames(s))
+	s := a.state()
+	if !reflect.DeepEqual(usernames(s), []string{"Alice", "Bob"}) || s.Version != 3 || s.Players[1].Connected {
+		t.Errorf("after disconnect: version %d players %+v", s.Version, s.Players)
+	}
+
+	b2 := dialClient(t, url)
+	b2.send(protocol.TypeResumeSession, "", resumeReq(bobJoined.SessionToken))
+	resumed := b2.joined()
+	if resumed.PlayerID != bobJoined.PlayerID || resumed.SessionToken != bobJoined.SessionToken {
+		t.Errorf("resumed as %s, want %s with the same token", resumed.PlayerID, bobJoined.PlayerID)
+	}
+	if s := a.state(); s.Version != 4 || !s.Players[1].Connected {
+		t.Errorf("after resume: version %d players %+v", s.Version, s.Players)
 	}
 }
 

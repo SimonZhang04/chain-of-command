@@ -49,6 +49,7 @@ message naming the variable.
 | `MAX_PLAYERS` | `10` | 1–16 (the exact seating solver gets slow beyond 16). |
 | `DETECTION_WINDOW_MS` | `2000` | > 0. Seat-detection sampling window sent to phones. |
 | `DETECTION_TIMEOUT_MS` | `5000` | > `DETECTION_WINDOW_MS`. Hard deadline for a detection attempt. |
+| `RECONNECT_GRACE_MS` | `120000` | > 0. How long a player whose socket dropped keeps their lobby seat (and how long a room with nobody connected survives) before the server gives up. They come back with `resume_session`. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. `debug` also puts Gin in debug mode. |
 
 With Docker Compose, set them in your shell or in a `.env` file next to

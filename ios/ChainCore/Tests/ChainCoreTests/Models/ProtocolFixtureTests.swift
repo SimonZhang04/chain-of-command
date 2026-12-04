@@ -156,7 +156,7 @@ struct ProtocolForwardCompatibilityTests {
         let raws = ["invalid_message", "unsupported_protocol_version", "invalid_username", "username_taken",
                     "room_not_found", "room_full", "game_in_progress", "already_in_room", "not_in_room",
                     "not_host", "not_enough_players", "invalid_phase", "detection_in_progress",
-                    "stale_attempt", "unknown_player"]
+                    "stale_attempt", "unknown_player", "session_not_found"]
         for raw in raws {
             let code = ProtocolErrorCode(rawValue: raw)
             if case .unknown = code { Issue.record("\(raw) decoded as unknown") }
