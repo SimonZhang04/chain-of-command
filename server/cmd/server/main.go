@@ -50,8 +50,9 @@ func run() error {
 	}
 	router := httpserver.NewRouter(logger, cfg.LogLevel == slog.LevelDebug)
 	rooms := room.NewManager(room.Config{
-		MinPlayers: cfg.MinPlayers,
-		MaxPlayers: cfg.MaxPlayers,
+		MinPlayers:      cfg.MinPlayers,
+		MaxPlayers:      cfg.MaxPlayers,
+		DetectionWindow: cfg.DetectionWindow,
 	}, logger)
 	wsServer := ws.NewServer(rooms, ws.Options{Logger: logger})
 	wsServer.Register(router)

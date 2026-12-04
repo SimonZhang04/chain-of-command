@@ -147,6 +147,26 @@ New features fit in without changing the envelope:
 5. Bump `protocolVersion` only for **breaking** changes. Additive changes keep
    version 1.
 
+### Adding a new phase
+
+The state machine lives in `server/internal/room/phase.go`. To add a phase:
+
+1. Add a `Phase` constant, for example `PhaseRoleReveal Phase = "role_reveal"`.
+2. Add its edges to the `transitions` table. Only listed `from → to` pairs are
+   allowed. `CanTransition` and `TestTransitionTable` read the table, so
+   update the test's expected pairs as well.
+3. If the phase has its own state, add an enter hook to `enterHooks` that
+   initialises it (as `enterSeating` initialises `seating`), and add the
+   matching optional section to the snapshot.
+4. Change phase only by calling `r.transitionTo(phase)` from a command handler
+   on the room's goroutine. It validates the move, runs the enter hook, bumps
+   `version` and broadcasts. **Never assign `r.phase` directly.**
+   `TestPhaseAssignedOnlyInTransitionTo` fails the build if any other
+   function writes it.
+5. Decide which commands are valid in the new phase, and have every other
+   command reject it with `invalid_phase` (after `not_host` for host-only
+   commands, see PROTOCOL.md §5).
+
 ---
 
 ## 6. Seating model

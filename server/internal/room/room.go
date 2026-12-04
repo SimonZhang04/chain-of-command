@@ -19,9 +19,10 @@ type Room struct {
 
 	// ---- actor-owned state ----
 	version int
-	phase   string
+	phase   Phase // change ONLY via transitionTo (phase.go)
 	hostID  string
-	players []*player // join order; the host is first
+	players []*player     // join order; the host is first
+	seating *seatingState // nil in lobby
 	closed  bool
 }
 
@@ -50,7 +51,7 @@ func newRoom(m *Manager, code string, hostConn ws.Conn, hostName string) *Room {
 		cmds:    make(chan func()),
 		done:    make(chan struct{}),
 		version: 1,
-		phase:   protocol.PhaseLobby,
+		phase:   PhaseLobby,
 		hostID:  host.id,
 		players: []*player{host},
 	}
@@ -81,7 +82,7 @@ func (r *Room) call(fn func()) bool {
 // ---- Commands. Everything below runs on the room's goroutine. ----
 
 func (r *Room) handleJoin(conn ws.Conn, requestID, username string) {
-	if r.phase != protocol.PhaseLobby {
+	if r.phase != PhaseLobby {
 		sendError(conn, protocol.CodeGameInProgress, "The game has already started.", requestID)
 		return
 	}
@@ -118,9 +119,14 @@ func (r *Room) handleLeave(conn ws.Conn) {
 		r.close(protocol.ReasonHostLeft, p)
 		return
 	}
-	r.removePlayer(p)
 	r.manager.detach(conn, r)
-	if len(r.players) == 0 {
+	if r.phase == PhaseLobby {
+		r.removePlayer(p)
+	} else {
+		// After the game starts a player keeps their seat (§7.3).
+		p.connected = false
+	}
+	if r.connectedCount() == 0 {
 		r.destroy()
 		return
 	}
@@ -131,12 +137,49 @@ func (r *Room) handleLeave(conn ws.Conn) {
 // handleCommand handles every room command other than create, join and
 // leave.
 func (r *Room) handleCommand(conn ws.Conn, msg protocol.Message) {
-	if r.playerByConn(conn) == nil {
+	p := r.playerByConn(conn)
+	if p == nil {
 		sendError(conn, protocol.CodeNotInRoom, "You are not in a room.", msg.RequestID)
 		return
 	}
-	// start_game and the seating commands arrive in #6, #8 and #9.
-	sendError(conn, protocol.CodeInvalidPhase, "not implemented", msg.RequestID)
+	switch msg.Payload.(type) {
+	case protocol.StartGame:
+		r.handleStartGame(p, msg.RequestID)
+	default:
+		// The seating commands arrive in #8 and #9.
+		sendError(conn, protocol.CodeInvalidPhase, "not implemented", msg.RequestID)
+	}
+}
+
+func (r *Room) handleStartGame(p *player, requestID string) {
+	if p.id != r.hostID {
+		sendError(p.conn, protocol.CodeNotHost, "Only the host can start the game.", requestID)
+		return
+	}
+	if r.phase != PhaseLobby {
+		sendError(p.conn, protocol.CodeInvalidPhase, "The game has already started.", requestID)
+		return
+	}
+	if r.connectedCount() < r.cfg.MinPlayers {
+		sendError(p.conn, protocol.CodeNotEnoughPlayers,
+			fmt.Sprintf("At least %d players are needed to start.", r.cfg.MinPlayers), requestID)
+		return
+	}
+	if err := r.transitionTo(PhaseSeating); err != nil {
+		// Unreachable: the phase was checked above.
+		r.manager.logger.Error("start_game", "error", err.Error())
+		sendError(p.conn, protocol.CodeInvalidPhase, "The game can't be started now.", requestID)
+	}
+}
+
+func (r *Room) connectedCount() int {
+	n := 0
+	for _, p := range r.players {
+		if p.connected {
+			n++
+		}
+	}
+	return n
 }
 
 // close sends room_closed{reason} to every connected player except skip
@@ -171,9 +214,11 @@ func (r *Room) removePlayer(target *player) {
 	r.players = kept
 }
 
+// playerByConn returns the connected player using conn, if any. A player
+// marked disconnected no longer owns their socket.
 func (r *Room) playerByConn(conn ws.Conn) *player {
 	for _, p := range r.players {
-		if p.conn.ID() == conn.ID() {
+		if p.connected && p.conn.ID() == conn.ID() {
 			return p
 		}
 	}
@@ -208,13 +253,17 @@ func (r *Room) snapshot() protocol.RoomState {
 			Connected: p.connected,
 		}
 	}
-	return protocol.RoomState{
+	rs := protocol.RoomState{
 		Code:         r.code,
 		Version:      r.version,
-		Phase:        r.phase,
+		Phase:        string(r.phase),
 		HostPlayerID: r.hostID,
 		MinPlayers:   r.cfg.MinPlayers,
 		MaxPlayers:   r.cfg.MaxPlayers,
 		Players:      players,
 	}
+	if r.seating != nil {
+		rs.Seating = r.seating.snapshot()
+	}
+	return rs
 }
