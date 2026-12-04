@@ -1,0 +1,100 @@
+import Foundation
+import Observation
+
+/// State and actions for the Title screen and its Join sheet (#13). The views
+/// only bind to this and call its methods.
+@MainActor
+@Observable
+public final class TitleViewModel {
+    /// UserDefaults key for the last valid username, prefilled on launch.
+    public static let lastUsernameKey = "title.lastUsername"
+
+    public var username: String
+
+    /// The room code as typed, normalized on every change (upper-cased,
+    /// alphabet only, at most 4 characters).
+    public var joinCode: String = "" {
+        didSet {
+            let normalized = RoomCodeRules.normalize(joinCode)
+            if normalized != joinCode { joinCode = normalized }
+        }
+    }
+
+    /// Whether the Join sheet is open. While it is, join errors show inline
+    /// in the sheet instead of as the root alert.
+    public var isJoinSheetPresented = false {
+        didSet {
+            if isJoinSheetPresented {
+                session.inlineErrorRequests.insert(.joinRoom)
+            } else {
+                session.inlineErrorRequests.remove(.joinRoom)
+                if session.lastError?.request == .joinRoom { session.lastError = nil }
+            }
+        }
+    }
+
+    @ObservationIgnored private let session: GameSession
+    @ObservationIgnored private let defaults: UserDefaults
+
+    public init(session: GameSession, defaults: UserDefaults = .standard) {
+        self.session = session
+        self.defaults = defaults
+        username = defaults.string(forKey: Self.lastUsernameKey) ?? ""
+    }
+
+    // MARK: Derived state
+
+    /// The inline validation message under the username field, if any.
+    public var usernameMessage: String? { UsernameRules.problem(with: username)?.message }
+
+    public var isHosting: Bool { session.pendingRequest == .createRoom }
+    public var isJoining: Bool { session.pendingRequest == .joinRoom }
+    public var isBusy: Bool { session.pendingRequest != nil }
+
+    /// Host Game and Join Game are enabled only for a valid name and when idle.
+    public var canStart: Bool { UsernameRules.isValid(username) && !isBusy }
+
+    /// Join (in the sheet) needs a complete code as well.
+    public var canSubmitJoin: Bool { canStart && RoomCodeRules.isComplete(joinCode) }
+
+    /// A server error for the join request, shown in the sheet.
+    public var joinErrorMessage: String? {
+        guard let error = session.lastError, error.request == .joinRoom else { return nil }
+        return error.message
+    }
+
+    // MARK: Actions
+
+    public func host() async {
+        guard canStart else { return }
+        let name = rememberName()
+        await session.host(username: name)
+    }
+
+    public func openJoinSheet() {
+        guard canStart else { return }
+        joinCode = ""
+        session.lastError = nil
+        isJoinSheetPresented = true
+    }
+
+    public func join() async {
+        guard canSubmitJoin else { return }
+        let name = rememberName()
+        session.lastError = nil
+        await session.join(code: joinCode, username: name)
+    }
+
+    /// Clears a shown join error as soon as the player edits the code again.
+    public func joinCodeEdited() {
+        if session.lastError?.request == .joinRoom { session.lastError = nil }
+    }
+
+    /// Trims, persists and returns the current (valid) name.
+    private func rememberName() -> String {
+        let name = UsernameRules.trimmed(username)
+        username = name
+        defaults.set(name, forKey: Self.lastUsernameKey)
+        return name
+    }
+}

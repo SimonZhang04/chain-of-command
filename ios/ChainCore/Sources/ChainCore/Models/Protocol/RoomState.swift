@@ -32,7 +32,8 @@ public struct PlayerInfo: Codable, Sendable, Equatable, Identifiable {
 
 /// PROTOCOL.md §4.3.
 public struct SeatingState: Codable, Sendable, Equatable {
-    /// Player IDs clockwise; `order[0]` is always the host.
+    /// Player IDs clockwise. Each index is a stable seat slot; no player
+    /// (the host included) is pinned to an index.
     public var order: [String]
     public var readyPlayerIds: [String]
     public var detection: DetectionState

@@ -93,17 +93,18 @@ fields, new phases, new message types) keep version 1.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `order` | `[string]` | yes | Player IDs **clockwise**. **`order[0]` is always `hostPlayerId`.** Contains every player in `players` exactly once, including disconnected players. |
+| `order` | `[string]` | yes | Player IDs **clockwise**. Each index is a **seat slot**: a stable position around the table. **No player is pinned to an index, the host included.** Contains every player in `players` exactly once, including disconnected players. |
 | `readyPlayerIds` | `[string]` | yes | Players who have sent `seating_ready` this phase, in the order they became ready. Display only: used for the host's ready count. |
 | `detection` | `DetectionState` | yes | |
 
 Rotation is **not** part of the protocol. Each phone keeps its own local
 rotation `R` (architecture §6), and draws slot `i` of `n` at angle
 `R + i * 360 / n` degrees, measured **clockwise from 12 o'clock**. Screen
-coordinates (y down): `x = cx + ρ·sin θ`, `y = cy − ρ·cos θ`. Because the
-host is pinned at slot 0, a phone keeps its `R` when `order` changes, and
-the updated seats slot in around the host. Game adjacency depends only on
-`order`.
+coordinates (y down): `x = cx + ρ·sin θ`, `y = cy − ρ·cos θ`. `R` is
+relative to the **slots**, not to any player. The server keeps slots stable
+across updates (§7.9, §8), so a phone keeps its `R` when `order` changes and
+only players who actually changed slot move on screen. Game adjacency depends
+only on `order`.
 
 ### 4.4 `DetectionState`
 
@@ -122,7 +123,7 @@ Status meanings:
 - `detecting`: attempt `attemptId` is in progress. Clients exchange tokens and
   measure.
 - `complete`: attempt `attemptId` finished. `order` holds the detected
-  seating, with the host at index 0.
+  seating, lined up with the previous slots (§8).
 - `failed`: attempt `attemptId` finished without a usable result. `order` is
   unchanged.
 
@@ -311,7 +312,7 @@ pause ends when every player is connected again (`resume_session`).
   (dropped and still within the grace period) and expires their session, so
   the game never starts paused. Then it transitions to `seating` and
   initialises
-  `seating = {order: players in join order (so the host is first), readyPlayerIds: [], detection: {status: "pending", attemptId: 0, windowMs}}`.
+  `seating = {order: players in join order (an arbitrary starting assignment of slots), readyPlayerIds: [], detection: {status: "pending", attemptId: 0, windowMs}}`.
   All players receive `room_state`. Detection does **not** start
   automatically.
 - **Errors:** `not_host`, `invalid_phase`, `not_enough_players`.
@@ -398,10 +399,9 @@ The sender's measured distances for one attempt.
 - **Preconditions:** phase `seating`. `detection.status != "detecting"`. Both
   IDs are in `seating.order`. Disconnected players may be swapped.
 - **Effect:** exchanges the two entries of `order` and leaves every other
-  index unchanged. If one of them is the host, the result is then rotated so
-  the host is back at index 0. For example, swapping the host `H` with `C` in
-  `[H,B,C,D]` gives `[C,B,H,D]`, which is rotated to `[H,D,C,B]`. All players
-  receive `room_state`. If `playerIdA == playerIdB`, it is a no-op with no
+  index unchanged. The host is treated like any other player: swapping the
+  host `H` with `C` in `[H,B,C,D]` gives `[C,B,H,D]`. All players receive
+  `room_state`. If `playerIdA == playerIdB`, it is a no-op with no
   broadcast.
 - **Errors:** `not_host`, `invalid_phase`, `detection_in_progress`,
   `unknown_player`.
@@ -410,8 +410,8 @@ The sender's measured distances for one attempt.
 
 - **Sender:** host.
 - **Preconditions:** phase `seating`. `detection.status != "detecting"`.
-- **Effect:** reverses the direction of `order` and keeps index 0 (the host)
-  fixed: `[H,B,C,D] → [H,D,C,B]`. All players receive `room_state`. For `n ≤ 2` the
+- **Effect:** reverses the direction of `order` and keeps index 0 fixed:
+  `[A,B,C,D] → [A,D,C,B]`. Index 0 is just a slot, not the host. All players receive `room_state`. For `n ≤ 2` the
   order is unchanged, so it is a no-op with no broadcast.
 - **Errors:** `not_host`, `invalid_phase`, `detection_in_progress`.
 
@@ -480,8 +480,10 @@ timeout:
   unchanged.
 - If the solver errors: `status:"failed"`, `failureReason:"solver_error"`,
   and `order` is unchanged.
-- Otherwise `order = solver result`, rotated so the host is at index 0 and
-  oriented in whichever direction best matches the previous `order`.
+- Otherwise `order = solver result`, rotated and oriented to best line up
+  with the expected order, so players who didn't move keep their slots. The
+  expected order is the previous `order` or, after a known swap, the previous
+  `order` with that swap applied (`seating.Swap`).
   `status:"complete"`, and `missingPairs` is set.
 - Bump `version` and broadcast `room_state`.
 
