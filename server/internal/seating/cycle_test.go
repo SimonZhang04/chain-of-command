@@ -104,17 +104,13 @@ func TestOrient(t *testing.T) {
 		{"canonical, other anchor", cycle, "C", nil, []string{"C", "B", "A", "D"}},
 		{"previous same direction", cycle, "A", []string{"A", "B", "C", "D"}, []string{"A", "B", "C", "D"}},
 		{"previous mirrored", cycle, "A", []string{"A", "D", "C", "B"}, []string{"A", "D", "C", "B"}},
-		// The anchor isn't at index 0 of previous (e.g. the host changed):
-		// indices are compared relative to the anchor.
-		{"previous starts elsewhere", cycle, "A", []string{"B", "C", "D", "A"}, []string{"A", "B", "C", "D"}},
-		{"previous starts elsewhere, mirrored", cycle, "A", []string{"D", "C", "B", "A"}, []string{"A", "D", "C", "B"}},
+		// previous must start with the anchor (the host never changes once
+		// the game has started); otherwise it is ignored.
+		{"previous not anchored is ignored", cycle, "A", []string{"D", "C", "B", "A"}, []string{"A", "B", "C", "D"}},
 		// Both directions put 2 players at previous's index (A and B, or A
 		// and D), so the tie-break follows previous's direction.
 		{"index tie, previous clockwise", []string{"C", "D", "E", "A", "B"}, "A", []string{"A", "B", "D", "E", "C"}, []string{"A", "B", "C", "D", "E"}},
 		{"index tie, previous mirrored", []string{"C", "D", "E", "A", "B"}, "A", []string{"A", "C", "E", "D", "B"}, []string{"A", "E", "D", "C", "B"}},
-		// #9: swap H↔C in [H,B,C,D] gives [C,B,H,D]; re-anchoring it on H
-		// must be a pure rotation, not a mirror back to [H,B,C,D].
-		{"re-anchor after host swap", []string{"C", "B", "H", "D"}, "H", []string{"C", "B", "H", "D"}, []string{"H", "D", "C", "B"}},
 		{"previous has other players", reverse(cycle), "A", []string{"A", "D", "C", "X"}, []string{"A", "B", "C", "D"}},
 		{"previous has other size", reverse(cycle), "A", []string{"A", "D", "C"}, []string{"A", "B", "C", "D"}},
 		{"anchor missing keeps index 0", cycle, "Z", nil, []string{"C", "B", "A", "D"}},
@@ -138,7 +134,8 @@ func TestOrient(t *testing.T) {
 }
 
 // TestOrientPrefersMostSameIndex checks that with a partly changed seating
-// the direction keeping more players in place wins.
+// and no known swap (a plain re-detect) the direction keeping more players in
+// place wins.
 func TestOrientPrefersMostSameIndex(t *testing.T) {
 	// Previous seating A,B,C,D,E,F; B and C swapped seats since.
 	previous := []string{"A", "B", "C", "D", "E", "F"}

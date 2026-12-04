@@ -17,8 +17,9 @@
 // Distances fix the cycle only up to rotation (where the list starts) and
 // reflection (clockwise versus counter-clockwise): mirroring every position
 // changes no distance. The solver removes the rotation by putting the anchor
-// (the host) at index 0, and picks a direction either to match the previous
-// order or, without one, by a canonical rule (see Orient). It cannot know the
+// (the host) at index 0, and picks a direction either to match the expected
+// order (the previous one, or the previous one with a known swap applied; see
+// Orient and Swap) or, without one, by a canonical rule. It cannot know the
 // true direction; the host corrects it with the Mirror control (#9/#18).
 //
 // The package is pure: no I/O, no global mutable state, and the same inputs
@@ -58,6 +59,15 @@ type Result struct {
 	// Cost is the length of the chosen cycle in metres, using symmetrised
 	// and imputed distances.
 	Cost float64
+	// MatchesPrevious reports whether the detected seating is the same
+	// cycle as previous (up to rotation and reflection). Order then equals
+	// previous exactly, provided previous starts with the anchor. After a
+	// known swap, pass Swap(last, a, b) as previous: false means the players
+	// are not seated as expected. With 5 or more players every single swap
+	// changes the cycle, so true confirms the swap happened. With 3–4
+	// players some swaps give the same cycle as before (e.g. diagonal
+	// players at a 4-player table), and detection cannot tell them apart.
+	MatchesPrevious bool
 }
 
 var (
@@ -69,6 +79,8 @@ var (
 	ErrDuplicatePlayer = errors.New("seating: duplicate player")
 	// ErrAnchorNotFound is returned when the anchor is not one of the players.
 	ErrAnchorNotFound = errors.New("seating: anchor is not a player")
+	// ErrUnknownPlayer is returned by Swap when a player is not in the order.
+	ErrUnknownPlayer = errors.New("seating: unknown player")
 	// ErrNoData is returned when there are at least two players but no usable
 	// distance between any of them.
 	ErrNoData = errors.New("seating: no distance data")
@@ -87,7 +99,9 @@ var (
 //  4. Rotate the cycle so anchor is at index 0 and choose its direction
 //     with Orient(cycle, anchor, previous).
 //
-// anchor must be in players. previous may be nil. With one player the result
+// previous is the expected order: the last order for a plain re-detect, or
+// Swap(last, a, b) after a known swap (see Orient for why the pre-swap order
+// must not be passed). anchor must be in players. previous may be nil. With one player the result
 // is just that player; with two or more players and no usable distance at all
 // Solve returns ErrNoData.
 func Solve(players []string, anchor string, reports Reports, previous []string) (Result, error) {
@@ -111,7 +125,7 @@ func Solve(players []string, anchor string, reports Reports, previous []string) 
 		return Result{}, fmt.Errorf("%w: %q", ErrAnchorNotFound, anchor)
 	}
 	if n == 1 {
-		return Result{Order: ids}, nil
+		return Result{Order: ids, MatchesPrevious: slices.Equal(previous, ids)}, nil
 	}
 
 	dist, missing, err := distanceMatrix(ids, reports)
@@ -132,9 +146,10 @@ func Solve(players []string, anchor string, reports Reports, previous []string) 
 		order[i] = ids[idx]
 	}
 	return Result{
-		Order:        Orient(order, anchor, previous),
-		MissingPairs: missing,
-		Cost:         cost,
+		Order:           Orient(order, anchor, previous),
+		MissingPairs:    missing,
+		Cost:            cost,
+		MatchesPrevious: len(previous) == n && EquivalentCycles(order, previous),
 	}, nil
 }
 

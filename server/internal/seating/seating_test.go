@@ -85,21 +85,6 @@ func TestPreviousReturnedExactly(t *testing.T) {
 	}
 }
 
-// TestPreviousDirectionAfterHostChange: the anchor is not at index 0 of
-// previous (e.g. the host changed), and the result still follows previous's
-// direction.
-func TestPreviousDirectionAfterHostChange(t *testing.T) {
-	truth := names[:7]
-	reports := exactReports(truth)
-	for _, previous := range [][]string{truth, Mirror(truth)} {
-		anchor := truth[3]
-		got := mustSolve(t, truth, anchor, reports, previous).Order
-		if sharedSuccessors(got, previous) != len(truth) {
-			t.Errorf("previous=%v anchor=%q: Order = %v, not in previous's direction", previous, anchor, got)
-		}
-	}
-}
-
 func TestOneSidedReports(t *testing.T) {
 	rng := rand.New(rand.NewPCG(3, 4))
 	truth := names[:8]

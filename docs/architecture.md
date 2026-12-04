@@ -361,8 +361,24 @@ batching is unnecessary and none of the above are needed.
    (Held-Karp). Full specification: #7.
 3. **Anchor and orient.** The server rotates the cycle so the host is at
    index 0. Of the two remaining directions, it picks the one that best matches
-   the previous `order`, so a re-detect that finds the same seating doesn't
-   move anyone on screen.
+   the **expected** order, so a re-detect that finds the expected seating
+   doesn't move anyone on screen. The expected order is the previous `order`
+   for a plain re-detect. When the server knows two players swapped seats
+   (#9's `swap_seats`, Milestone 2 swaps), it is the previous order with that
+   swap applied (`seating.Swap`). The result is then exactly the expected
+   order, with only the two swapped players moved, and `MatchesPrevious`
+   reports whether detection agrees. Matching the pre-swap order instead is
+   ambiguous:
+   - 3–4 players: some swaps produce the same cycle as before.
+   - 5–6 players: swapping two players seated symmetrically about the host
+     looks like the mirror image of a different swap.
+   - Any size: a swap involving the host shifts every index, because indices
+     are counted from the host.
+
+   From 5 players up, every single swap changes the cycle, so detection can
+   confirm it happened. At 3–4 players it sometimes can't. The host never
+   changes once the game has started, so the expected order always starts
+   with the host.
 
 ### Attempt lifecycle (server, #8)
 

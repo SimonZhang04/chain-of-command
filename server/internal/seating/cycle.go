@@ -1,6 +1,9 @@
 package seating
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
 // EquivalentCycles reports whether a and b describe the same cycle up to
 // rotation and/or reflection, that is, the same seating with the same
@@ -51,19 +54,28 @@ func Mirror(order []string) []string {
 // Orient rotates the cycle order so anchor is at index 0, then picks one of
 // its two directions. It returns a new slice and does not modify its inputs.
 //
-// If previous is non-empty and holds the same players as order, Orient picks
-// the direction that puts the most players at the same index as in previous,
-// so an unchanged seating comes back exactly as previous. Indices are
-// compared with previous also rotated so anchor is at index 0. That is a
-// no-op in the usual case (previous already starts with the host), and it
-// keeps the comparison meaningful when it does not, for example after the
-// host changed, or when re-anchoring an order that was edited in place
-// (Orient(swapped, host, swapped) is a pure rotation). If both directions
-// match equally many, Orient picks the one going the same way round as
-// previous (more players whose next neighbour is the same as in previous).
-// If that is also tied, or previous is empty or holds different players, the
-// direction is canonical: the element at index 1 is lexicographically
-// smaller than the last element.
+// previous is the order the caller expects to see: the last order for a plain
+// re-detect, or, when the caller knows two players swapped seats, the last
+// order with that swap applied (Swap). If previous holds the same players as
+// order and starts with anchor, Orient picks the direction that puts the most
+// players at the same index as in previous. So when the detected cycle is the
+// expected one, Orient returns previous exactly: after a known swap, exactly
+// the two swapped players move and everyone else keeps their index.
+//
+// Callers must pass the expected order, not the pre-swap one, after a known
+// swap. Matching the pre-swap order is ambiguous: with 3–4 players some swaps
+// give the same cycle as before (it looks like nothing changed), with 5–6
+// players a swap of two players seated symmetrically about the host matches
+// its mirror image equally well, and when the host is one of the two, nearly
+// every index shifts because indices are counted from the host.
+//
+// If both directions match equally many, Orient picks the one going the same
+// way round as previous (more players whose next neighbour is the same as in
+// previous). If that is also tied, or previous is empty, holds different
+// players, or does not start with anchor, the direction is canonical: the
+// element at index 1 is lexicographically smaller than the last element. The
+// host never changes once the game has started, so in practice previous
+// always starts with the anchor.
 //
 // If anchor is not in order, the rotation is skipped (order[0] stays first)
 // and only the direction is chosen.
@@ -75,9 +87,8 @@ func Orient(order []string, anchor string, previous []string) []string {
 	}
 	mirrored := Mirror(rotated)
 
-	if len(previous) > 0 && sameMembers(rotated, previous) {
-		prev := rotateTo(previous, rotated[0])
-		if r, m := sameIndex(rotated, prev), sameIndex(mirrored, prev); r != m {
+	if len(previous) > 0 && previous[0] == rotated[0] && sameMembers(rotated, previous) {
+		if r, m := sameIndex(rotated, previous), sameIndex(mirrored, previous); r != m {
 			if r > m {
 				return rotated
 			}
@@ -95,6 +106,27 @@ func Orient(order []string, anchor string, previous []string) []string {
 		return rotated
 	}
 	return mirrored
+}
+
+// Swap returns order with players a and b exchanging seats. Everyone else
+// keeps their index. If one of them is order[0] (the host, whose seat is
+// index 0), the result is rotated so the host is back at index 0; the host's
+// neighbours change, so the other indices shift. Swapping a player with
+// themselves returns a copy of order. Swap does not modify order.
+//
+// Use the result as previous for Solve or Orient when re-detecting after a
+// known swap, so the detected order is returned exactly when it agrees.
+func Swap(order []string, a, b string) ([]string, error) {
+	i, j := slices.Index(order, a), slices.Index(order, b)
+	if i < 0 {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownPlayer, a)
+	}
+	if j < 0 {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownPlayer, b)
+	}
+	out := slices.Clone(order)
+	out[i], out[j] = out[j], out[i]
+	return rotateTo(out, order[0]), nil
 }
 
 // rotateTo returns a copy of order rotated so that id is at index 0, or an
