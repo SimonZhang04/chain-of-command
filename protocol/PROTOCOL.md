@@ -87,7 +87,7 @@ fields, new phases, new message types) keep version 1.
 | `id` | string | yes | Player ID. |
 | `username` | string | yes | Validated and trimmed (§6). |
 | `isHost` | bool | yes | `true` for exactly one player. |
-| `connected` | bool | yes | Always `true` in `lobby`, where disconnected players are removed. After the game starts, a disconnected player stays with `false`. |
+| `connected` | bool | yes | `false` while the player's socket is dropped and they haven't resumed (§7.3, §7.11), in the lobby too. In the lobby they're removed when the grace period ends. After the game starts, a disconnected player keeps their seat with `false`. |
 
 ### 4.3 `SeatingState`
 
@@ -153,7 +153,7 @@ Clients MUST NOT parse it.
 | `room_not_found` | No live room has that code (also used for codes in the wrong format). |
 | `room_full` | The room already has `maxPlayers` players. |
 | `game_in_progress` | The room is not in `lobby`, so it can't be joined. |
-| `already_in_room` | This socket is already in a room (create/join sent twice). |
+| `already_in_room` | This socket is already in a room (create, join or resume sent while in one). |
 | `not_in_room` | A room command was sent by a socket that isn't in a room. |
 | `not_host` | The command is host-only. |
 | `not_enough_players` | Fewer than `minPlayers` **connected** players. |
@@ -161,6 +161,7 @@ Clients MUST NOT parse it.
 | `detection_in_progress` | The command is rejected while `detection.status == "detecting"`. |
 | `stale_attempt` | `attemptId` isn't the attempt currently `detecting`. |
 | `unknown_player` | A referenced player ID isn't a valid target (not in the room, not connected where required, or the sender itself where noted). |
+| `session_not_found` | `resume_session` with a session that is unknown, expired (lobby grace period ended), revoked (`leave_room`), or whose room is gone. |
 
 ### Check order
 
@@ -168,10 +169,11 @@ When several errors apply, the server reports the **first** in this order:
 
 1. `invalid_message`: structural and format validation of the envelope and
    payload.
-2. `already_in_room` (create/join) or `not_in_room` (all other commands
-   except `leave_room`, see §7.3).
+2. `already_in_room` (create/join/resume) or `not_in_room` (all other
+   commands except `leave_room`, see §7.3).
 3. Create/join only: `unsupported_protocol_version` → `invalid_username` →
    `room_not_found` → `game_in_progress` → `room_full` → `username_taken`.
+   Resume only: `unsupported_protocol_version` → `session_not_found`.
 4. Room commands: `not_host` → `invalid_phase` → command-specific errors, in
    the order each message lists them.
 
@@ -244,47 +246,71 @@ Create a new room with the sender as host.
   `unsupported_protocol_version`, `invalid_username`, `room_not_found`,
   `game_in_progress`, `room_full`, `username_taken`.
 
-### 7.3 `leave_room` `{}`
+### 7.3 `leave_room` `{}`, and dropped sockets
+
+**`leave_room` is a deliberate leave. It takes effect immediately, and the
+player's session is revoked**, so it can't be resumed (§7.11).
 
 - **Sender:** any player.
 - **Effect:**
   - Host in `lobby` → removed from `players`, and the host passes to the
     remaining player who joined earliest. The others receive `room_state`
-    with the new `hostPlayerId`/`isHost`. If nobody remains, the room is
-    destroyed. Clients must read `isHost` from every `room_state`, since it can
-    change in the lobby.
-  - Nothing is saved for a player who leaves or disconnects. They may join
-    again (lobby only) as a new player with a new `playerId`.
+    with the new `hostPlayerId`/`isHost`. Clients must read `isHost` from every
+    `room_state`, since it can change in the lobby.
   - Non-host in `lobby` → removed from `players`, and the others receive
     `room_state`.
   - Any player in `seating` or later, **host included** → marked
     `connected: false` and keeps their seat. The host never changes once the
     game has started. The others receive `room_state`, and the game is
-    **paused** (below).
-  - Last player (lobby), or last **connected** player (after the game
-    starts) → the room is destroyed.
+    **paused** (below). The leaver can't come back, so that pause lasts until
+    the room is destroyed.
+  - Nothing is saved for a player who leaves. They may join again (lobby only)
+    as a new player with a new `playerId`.
   - The leaver receives **nothing**. It returns to the title screen as soon as
     it sends the message, and MUST ignore any `room_state` that arrives
     afterwards.
-- A socket disconnecting has exactly the same effect as `leave_room`.
-- **Paused game (temporary, until mid-game reconnect exists).** The game is
-  paused whenever `phase` is not `lobby` and any player in `players` has
-  `connected: false`. There is no field for it: clients derive it from the
-  snapshot and show a waiting screen on every device. While paused, the server
-  rejects every in-game command (`start_detection`, `seating_ready`,
-  `ni_token`, `ranging_report`, `swap_seats`, `mirror_seating`, and any later
-  in-game command) with `invalid_phase`. Nobody can rejoin a started game
-  (`game_in_progress`), so in M1 the pause lasts until everyone leaves and
-  the room is destroyed.
 - **Errors:** `invalid_message`. Sending it while not in a room is a silent
   no-op, not `not_in_room`, because leaving is idempotent.
+
+**A dropped socket is not a leave.** Phones lose their socket routinely: iOS
+closes it within seconds of the app being backgrounded. So when a socket
+closes without `leave_room`:
+
+- The player keeps their seat, marked `connected: false`, in the lobby too.
+  The others receive `room_state`. They can come back with `resume_session`
+  (§7.11).
+- **Lobby:** the seat is held for the **reconnect grace period**
+  (`RECONNECT_GRACE_MS`, default 2 minutes), and a host keeps the host role
+  meanwhile. If the grace period ends first, the player is removed exactly as
+  if they had sent `leave_room` (host migration included), their session
+  expires, and the others receive `room_state`.
+- **`seating` and later:** the game is paused (below) until the player
+  resumes. The grace period doesn't remove anyone from a started game, so the
+  player can resume at any time while the room exists.
+- **Room lifetime:** a room with **no connected players** survives until every
+  pending grace period has ended, so a host alone in the lobby can switch
+  apps. Then it is destroyed. If nobody is connected and no grace period is
+  running (for example, the last connected player sent `leave_room`), it is
+  destroyed immediately.
+
+**Paused game.** The game is paused whenever `phase` is not `lobby` and any
+player in `players` has `connected: false`. There is no field for it: clients
+derive it from the snapshot and show a waiting screen on every device. While
+paused, the server rejects every in-game command (`start_detection`,
+`seating_ready`, `ni_token`, `ranging_report`, `swap_seats`,
+`mirror_seating`, and any later in-game command) with `invalid_phase`. The
+pause ends when every player is connected again (`resume_session`).
+`join_room` still can't enter a started game (`game_in_progress`).
 
 ### 7.4 `start_game` `{}`
 
 - **Sender:** host.
 - **Preconditions:** phase `lobby`. At least `minPlayers` players have
   `connected: true`.
-- **Effect:** transitions to `seating` and initialises
+- **Effect:** first removes any lobby player who is `connected: false`
+  (dropped and still within the grace period) and expires their session, so
+  the game never starts paused. Then it transitions to `seating` and
+  initialises
   `seating = {order: players in join order (so the host is first), readyPlayerIds: [], detection: {status: "pending", attemptId: 0, windowMs}}`.
   All players receive `room_state`. Detection does **not** start
   automatically.
@@ -389,6 +415,33 @@ The sender's measured distances for one attempt.
   order is unchanged, so it is a no-op with no broadcast.
 - **Errors:** `not_host`, `invalid_phase`, `detection_in_progress`.
 
+### 7.11 `resume_session`
+
+Reclaim your seat after your socket dropped (§7.3), on a new socket.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `protocolVersion` | int | yes | |
+| `sessionToken` | string | yes | The `sessionToken` from this player's `room_joined` (§9.1). |
+
+- **Sender:** any socket not in a room.
+- **Preconditions:** the session is still valid. That means its room exists;
+  the player didn't send `leave_room`; and, in the lobby, the grace period
+  hasn't ended (and `start_game` hasn't removed them).
+- **Effect:**
+  - The player is attached to the new socket and marked `connected: true`,
+    and `version` is bumped.
+  - The resumer receives `room_joined` with its **same** `playerId` and
+    `sessionToken` and the current snapshot. Every **other** player receives
+    `room_state`. Resuming the last missing player un-pauses a started game.
+  - If the server hadn't yet noticed the old socket drop, the new socket
+    takes over the seat anyway. The old socket stops receiving anything for
+    the room, and its eventual close has no effect.
+- **Errors:** `invalid_message`, `already_in_room`,
+  `unsupported_protocol_version`, `session_not_found` (unknown, expired or
+  revoked session, or the room is gone). On `session_not_found` the client
+  returns to the title screen.
+
 ---
 
 ## 8. Detection attempts (server behaviour)
@@ -443,7 +496,7 @@ Sent only to the player who just created or joined.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `playerId` | string | yes | The recipient's own player ID. |
-| `sessionToken` | string | yes | 32 random bytes, base64url without padding. **Reserved:** issued now but unused until reconnect support (Milestone 3). Clients SHOULD keep it in memory and MUST NOT display it. |
+| `sessionToken` | string | yes | 32 random bytes, base64url without padding. The key for `resume_session` (§7.11) after a dropped socket. Stable for the player's lifetime in the room. Clients MUST keep it in memory while in the room and MUST NOT display it. |
 | `room` | `RoomState` | yes | The snapshot including the recipient. |
 
 ### 9.2 `room_state`
@@ -644,8 +697,9 @@ sequenceDiagram
 
 ## 11. Reserved and future items
 
-- `sessionToken` (in `room_joined`): reserved for reconnect/resume in
-  Milestone 3. Unused in v1.
+- Resuming after the **server** restarts, or after the app was killed: not
+  supported. Sessions live only in the server's memory, and clients keep the
+  token only in memory.
 - Milestone 2+ phases, `RoomState` sections and message types are added
   according to the extension rules in architecture §5 and §3 above.
   Private per-player data MUST NOT go in `RoomState`.

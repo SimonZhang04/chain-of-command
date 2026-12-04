@@ -9,6 +9,7 @@ const (
 	TypeCreateRoom     = "create_room"
 	TypeJoinRoom       = "join_room"
 	TypeLeaveRoom      = "leave_room"
+	TypeResumeSession  = "resume_session"
 	TypeStartGame      = "start_game"
 	TypeSeatingReady   = "seating_ready"
 	TypeStartDetection = "start_detection"
@@ -70,6 +71,13 @@ type JoinRoom struct {
 
 // LeaveRoom is leave_room (§7.3).
 type LeaveRoom struct{}
+
+// ResumeSession is resume_session (§7.11): reclaim a seat after the
+// socket dropped, using the sessionToken from room_joined.
+type ResumeSession struct {
+	ProtocolVersion int    `json:"protocolVersion"`
+	SessionToken    string `json:"sessionToken"`
+}
 
 // StartGame is start_game (§7.4).
 type StartGame struct{}
@@ -140,6 +148,7 @@ type Error struct {
 func (CreateRoom) MessageType() string       { return TypeCreateRoom }
 func (JoinRoom) MessageType() string         { return TypeJoinRoom }
 func (LeaveRoom) MessageType() string        { return TypeLeaveRoom }
+func (ResumeSession) MessageType() string    { return TypeResumeSession }
 func (StartGame) MessageType() string        { return TypeStartGame }
 func (SeatingReady) MessageType() string     { return TypeSeatingReady }
 func (StartDetection) MessageType() string   { return TypeStartDetection }
@@ -159,6 +168,7 @@ var clientPayloads = map[string]func() Payload{
 	TypeCreateRoom:     func() Payload { return &CreateRoom{} },
 	TypeJoinRoom:       func() Payload { return &JoinRoom{} },
 	TypeLeaveRoom:      func() Payload { return &LeaveRoom{} },
+	TypeResumeSession:  func() Payload { return &ResumeSession{} },
 	TypeStartGame:      func() Payload { return &StartGame{} },
 	TypeSeatingReady:   func() Payload { return &SeatingReady{} },
 	TypeStartDetection: func() Payload { return &StartDetection{} },

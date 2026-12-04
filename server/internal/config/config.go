@@ -18,6 +18,7 @@ const (
 	EnvMaxPlayers         = "MAX_PLAYERS"
 	EnvDetectionWindowMS  = "DETECTION_WINDOW_MS"
 	EnvDetectionTimeoutMS = "DETECTION_TIMEOUT_MS"
+	EnvReconnectGraceMS   = "RECONNECT_GRACE_MS"
 	EnvLogLevel           = "LOG_LEVEL"
 )
 
@@ -43,6 +44,10 @@ type Config struct {
 	// the seating from whatever reports have arrived. Must exceed
 	// DetectionWindow, leaving time for phones to exchange tokens.
 	DetectionTimeout time.Duration
+	// ReconnectGrace is how long a player whose socket dropped keeps their
+	// seat in the lobby (and how long a room with nobody connected lives)
+	// before the server gives up on them. They resume with resume_session.
+	ReconnectGrace time.Duration
 	// LogLevel is the minimum level written to the logs.
 	LogLevel slog.Level
 }
@@ -55,6 +60,7 @@ func Default() Config {
 		MaxPlayers:       10,
 		DetectionWindow:  2000 * time.Millisecond,
 		DetectionTimeout: 5000 * time.Millisecond,
+		ReconnectGrace:   120 * time.Second,
 		LogLevel:         slog.LevelInfo,
 	}
 }
@@ -84,12 +90,14 @@ func Load(lookup LookupFunc) (Config, error) {
 
 	windowMS := int(cfg.DetectionWindow / time.Millisecond)
 	timeoutMS := int(cfg.DetectionTimeout / time.Millisecond)
+	graceMS := int(cfg.ReconnectGrace / time.Millisecond)
 
 	readInt(EnvPort, &cfg.Port)
 	readInt(EnvMinPlayers, &cfg.MinPlayers)
 	readInt(EnvMaxPlayers, &cfg.MaxPlayers)
 	readInt(EnvDetectionWindowMS, &windowMS)
 	readInt(EnvDetectionTimeoutMS, &timeoutMS)
+	readInt(EnvReconnectGraceMS, &graceMS)
 
 	if raw, ok := lookup(EnvLogLevel); ok && strings.TrimSpace(raw) != "" {
 		level, err := parseLogLevel(strings.TrimSpace(raw))
@@ -120,6 +128,9 @@ func Load(lookup LookupFunc) (Config, error) {
 		if timeoutMS <= windowMS {
 			errs = append(errs, fmt.Errorf("%s=%d: must be greater than %s (%d)", EnvDetectionTimeoutMS, timeoutMS, EnvDetectionWindowMS, windowMS))
 		}
+		if graceMS < 1 {
+			errs = append(errs, fmt.Errorf("%s=%d: must be positive", EnvReconnectGraceMS, graceMS))
+		}
 	}
 
 	if len(errs) > 0 {
@@ -127,6 +138,7 @@ func Load(lookup LookupFunc) (Config, error) {
 	}
 	cfg.DetectionWindow = time.Duration(windowMS) * time.Millisecond
 	cfg.DetectionTimeout = time.Duration(timeoutMS) * time.Millisecond
+	cfg.ReconnectGrace = time.Duration(graceMS) * time.Millisecond
 	return cfg, nil
 }
 

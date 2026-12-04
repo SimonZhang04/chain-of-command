@@ -12,5 +12,6 @@ services:
       - MAX_PLAYERS
       - DETECTION_WINDOW_MS
       - DETECTION_TIMEOUT_MS
+      - RECONNECT_GRACE_MS
       - LOG_LEVEL
     restart: unless-stopped

@@ -60,12 +60,110 @@ func (c *fakeConn) take() []protocol.Message {
 var defaultTestConfig = Config{MinPlayers: 2, MaxPlayers: 10, DetectionWindow: 2 * time.Second}
 
 // newTestManager returns a Manager whose rooms are all destroyed when the
-// test ends, so goleak sees no actor goroutines.
+// test ends, so goleak sees no actor goroutines. Grace timers use a fake
+// clock: nothing expires until the test calls expireGrace(m).
 func newTestManager(t *testing.T, cfg Config) *Manager {
 	t.Helper()
 	m := NewManager(cfg, testLogger)
-	t.Cleanup(m.Shutdown)
+	clock := &fakeClock{}
+	m.afterFunc = clock.afterFunc
+	testClocks.Store(m, clock)
+	t.Cleanup(func() {
+		m.Shutdown()
+		testClocks.Delete(m)
+	})
 	return m
+}
+
+// testClocks maps each test Manager to its fake clock.
+var testClocks sync.Map
+
+// fakeClock is an afterFunc whose timers fire only when the test says so.
+type fakeClock struct {
+	mu     sync.Mutex
+	timers []*fakeTimer
+}
+
+type fakeTimer struct {
+	f             func()
+	stopped, done bool
+}
+
+func (c *fakeClock) afterFunc(_ time.Duration, f func()) func() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := &fakeTimer{f: f}
+	c.timers = append(c.timers, t)
+	return func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if t.stopped || t.done {
+			return false
+		}
+		t.stopped = true
+		return true
+	}
+}
+
+// fireAll runs every pending timer (as if the grace period elapsed) and
+// returns how many fired.
+func (c *fakeClock) fireAll() int {
+	c.mu.Lock()
+	var due []*fakeTimer
+	for _, t := range c.timers {
+		if !t.stopped && !t.done {
+			t.done = true
+			due = append(due, t)
+		}
+	}
+	c.mu.Unlock()
+	for _, t := range due {
+		t.f() // hands work to the room actor via Room.call
+	}
+	return len(due)
+}
+
+func (c *fakeClock) pending() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, t := range c.timers {
+		if !t.stopped && !t.done {
+			n++
+		}
+	}
+	return n
+}
+
+// expireGrace ends every pending reconnect grace period in m's rooms.
+func expireGrace(t *testing.T, m *Manager) int {
+	t.Helper()
+	c, ok := testClocks.Load(m)
+	if !ok {
+		t.Fatal("manager has no fake clock (use newTestManager)")
+	}
+	return c.(*fakeClock).fireAll()
+}
+
+func pendingGrace(m *Manager) int {
+	c, _ := testClocks.Load(m)
+	return c.(*fakeClock).pending()
+}
+
+func resumeReq(token string) protocol.ResumeSession {
+	return protocol.ResumeSession{ProtocolVersion: protocol.ProtocolVersion, SessionToken: token}
+}
+
+// playerNamed returns the player with that username in a snapshot.
+func playerNamed(t *testing.T, rs protocol.RoomState, name string) protocol.PlayerInfo {
+	t.Helper()
+	for _, p := range rs.Players {
+		if p.Username == name {
+			return p
+		}
+	}
+	t.Fatalf("no player %q in %v", name, usernames(rs))
+	return protocol.PlayerInfo{}
 }
 
 func send(m *Manager, c *fakeConn, requestID string, p protocol.Payload) {
@@ -156,6 +254,28 @@ func setupRoom(t *testing.T, m *Manager, names ...string) (string, []*fakeConn) 
 		c.take()
 	}
 	return code, conns
+}
+
+// setupRoomTokens is setupRoom that also returns each player's session token.
+func setupRoomTokens(t *testing.T, m *Manager, names ...string) (string, []*fakeConn, []string) {
+	t.Helper()
+	conns := make([]*fakeConn, len(names))
+	tokens := make([]string, len(names))
+	conns[0] = newFakeConn()
+	send(m, conns[0], "", createReq(names[0]))
+	j := expectJoined(t, conns[0])
+	code := j.Room.Code
+	tokens[0] = j.SessionToken
+	for i, name := range names[1:] {
+		c := newFakeConn()
+		send(m, c, "", joinReq(code, name))
+		tokens[i+1] = expectJoined(t, c).SessionToken
+		conns[i+1] = c
+	}
+	for _, c := range conns {
+		c.take()
+	}
+	return code, conns, tokens
 }
 
 func usernames(rs protocol.RoomState) []string {

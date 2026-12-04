@@ -138,6 +138,7 @@ public enum ProtocolErrorCode: OpenEnum {
     case detectionInProgress
     case staleAttempt
     case unknownPlayer
+    case sessionNotFound
     case unknown(String)
 
     private static let known: [(Self, String)] = [
@@ -156,6 +157,7 @@ public enum ProtocolErrorCode: OpenEnum {
         (.detectionInProgress, "detection_in_progress"),
         (.staleAttempt, "stale_attempt"),
         (.unknownPlayer, "unknown_player"),
+        (.sessionNotFound, "session_not_found"),
     ]
 
     public init(rawValue: String) {

@@ -25,6 +25,7 @@ func TestLoadDefaults(t *testing.T) {
 		MaxPlayers:       10,
 		DetectionWindow:  2 * time.Second,
 		DetectionTimeout: 5 * time.Second,
+		ReconnectGrace:   2 * time.Minute,
 		LogLevel:         slog.LevelInfo,
 	}
 	if cfg != want {
@@ -59,6 +60,11 @@ func TestLoadOverrides(t *testing.T) {
 		{"detection", map[string]string{"DETECTION_WINDOW_MS": "2500", "DETECTION_TIMEOUT_MS": "7000"}, func(t *testing.T, c Config) {
 			if c.DetectionWindow != 2500*time.Millisecond || c.DetectionTimeout != 7*time.Second {
 				t.Errorf("window/timeout = %v/%v", c.DetectionWindow, c.DetectionTimeout)
+			}
+		}},
+		{"reconnect grace", map[string]string{"RECONNECT_GRACE_MS": "30000"}, func(t *testing.T, c Config) {
+			if c.ReconnectGrace != 30*time.Second {
+				t.Errorf("ReconnectGrace = %v", c.ReconnectGrace)
 			}
 		}},
 		{"log level debug", map[string]string{"LOG_LEVEL": "debug"}, func(t *testing.T, c Config) {
@@ -119,6 +125,8 @@ func TestLoadValidation(t *testing.T) {
 		{"timeout equals window", map[string]string{"DETECTION_WINDOW_MS": "4000", "DETECTION_TIMEOUT_MS": "4000"}, "DETECTION_TIMEOUT_MS"},
 		{"timeout below window", map[string]string{"DETECTION_TIMEOUT_MS": "1500"}, "DETECTION_TIMEOUT_MS"},
 		{"timeout not a number", map[string]string{"DETECTION_TIMEOUT_MS": "soon"}, "DETECTION_TIMEOUT_MS"},
+		{"reconnect grace zero", map[string]string{"RECONNECT_GRACE_MS": "0"}, "RECONNECT_GRACE_MS"},
+		{"reconnect grace not a number", map[string]string{"RECONNECT_GRACE_MS": "2m"}, "RECONNECT_GRACE_MS"},
 		{"log level unknown", map[string]string{"LOG_LEVEL": "verbose"}, "LOG_LEVEL"},
 	}
 	for _, tt := range tests {

@@ -17,6 +17,7 @@ const (
 	CodeDetectionInProgress        = "detection_in_progress"
 	CodeStaleAttempt               = "stale_attempt"
 	CodeUnknownPlayer              = "unknown_player"
+	CodeSessionNotFound            = "session_not_found"
 )
 
 // NewError builds an error message for the sender of a failed request.
