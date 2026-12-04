@@ -29,7 +29,7 @@ struct RootView: View {
         case .title:
             TitleView(session: session)
         case .lobby:
-            LobbyPlaceholderView()
+            LobbyView(session: session)
         case .seating:
             SeatingPlaceholderView()
         case .paused(let missing):

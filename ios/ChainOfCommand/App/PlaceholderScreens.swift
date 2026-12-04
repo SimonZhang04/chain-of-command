@@ -1,24 +1,8 @@
 import ChainCore
 import SwiftUI
 
-// Placeholders until the real screens land: Lobby (#14), Seating (#16).
-// Each only reads the session and calls its intents.
-
-/// Stand-in for the Lobby screen (#14).
-struct LobbyPlaceholderView: View {
-    @Environment(GameSession.self) private var session
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Text("Lobby").font(.title.bold())
-            Text(session.room?.code ?? "").font(.largeTitle.monospaced())
-            LeaveRoomButton()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Stand-in for the Seating screen (#16).
+/// Stand-in for the Seating screen until #16. Only reads the session and
+/// calls its intents.
 struct SeatingPlaceholderView: View {
     var body: some View {
         VStack(spacing: 16) {
@@ -41,4 +25,4 @@ struct LeaveRoomButton: View {
     }
 }
 
-#Preview("Lobby placeholder") { LobbyPlaceholderView().environment(GameSession.preview(.lobby)) }
+#Preview("Seating placeholder") { SeatingPlaceholderView().environment(GameSession.preview(.seating)) }
