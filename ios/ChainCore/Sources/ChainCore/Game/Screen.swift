@@ -6,8 +6,8 @@ public enum Screen: Equatable, Sendable {
     case title
     case lobby
     case seating
-    /// The game has started and someone disconnected (PROTOCOL.md §7.3). The
-    /// game is paused indefinitely until mid-game reconnect exists.
+    /// The game has started and someone is disconnected (PROTOCOL.md §7.3).
+    /// The pause ends when every dropped player resumes (`resume_session`).
     case paused(missing: [PlayerInfo])
     /// A phase this app version doesn't know (Milestone 2+ server).
     case unsupportedPhase(String)

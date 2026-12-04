@@ -1,9 +1,10 @@
 import ChainCore
 import SwiftUI
 
-/// Shown on every phone when a started game is paused because someone
-/// disconnected (PROTOCOL.md §7.3). Until mid-game reconnect exists, the
-/// pause can't end, so the only action is to leave.
+/// Shown on every phone when a started game is paused because someone is
+/// disconnected (PROTOCOL.md §7.3). A dropped player's phone resumes its seat
+/// automatically (#41), which ends the pause. A player who pressed Leave
+/// can't come back, so leaving stays available here.
 struct PausedGameView: View {
     let missing: [PlayerInfo]
 
@@ -15,9 +16,10 @@ struct PausedGameView: View {
                 .accessibilityHidden(true)
             Text("Game paused")
                 .font(.title.bold())
-            Text("\(ListFormatter.localizedString(byJoining: missing.map(\.username))) left the game.")
+            Text("Waiting for \(ListFormatter.localizedString(byJoining: missing.map(\.username))) to reconnect…")
                 .font(.headline)
-            Text("This version can't bring players back into a game that has started. Leave to start a new one.")
+                .multilineTextAlignment(.center)
+            Text("The game continues automatically when everyone is back. If someone left for good, leave to start a new game.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             LeaveRoomButton()
