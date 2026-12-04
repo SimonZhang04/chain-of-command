@@ -115,24 +115,20 @@ func (r *Room) handleLeave(conn ws.Conn) {
 	if p == nil {
 		return
 	}
-	if p.id == r.hostID && r.phase != PhaseLobby {
-		// Once the game has started the host never changes: the room
-		// closes instead.
-		r.close(protocol.ReasonHostLeft, p)
-		return
-	}
 	r.manager.detach(conn, r)
 	if r.phase == PhaseLobby {
 		r.removePlayer(p)
 	} else {
-		// After the game starts a player keeps their seat (§7.3).
+		// After the game starts everyone, the host included, keeps their
+		// seat and the game is paused until they are back (§7.3). The host
+		// never changes once the game has started.
 		p.connected = false
 	}
 	if r.connectedCount() == 0 {
 		r.destroy()
 		return
 	}
-	if p.id == r.hostID {
+	if r.phase == PhaseLobby && p.id == r.hostID {
 		// Lobby host migration: the earliest-joined remaining player
 		// becomes host. Nothing is saved for the leaver; they may join
 		// again as a new player.
@@ -154,6 +150,10 @@ func (r *Room) handleCommand(conn ws.Conn, msg protocol.Message) {
 	case protocol.StartGame:
 		r.handleStartGame(p, msg.RequestID)
 	default:
+		if r.paused() {
+			sendError(conn, protocol.CodeInvalidPhase, pausedMessage, msg.RequestID)
+			return
+		}
 		// The seating commands arrive in #8 and #9.
 		sendError(conn, protocol.CodeInvalidPhase, "not implemented", msg.RequestID)
 	}
@@ -178,6 +178,22 @@ func (r *Room) handleStartGame(p *player, requestID string) {
 		r.manager.logger.Error("start_game", "error", err.Error())
 		sendError(p.conn, protocol.CodeInvalidPhase, "The game can't be started now.", requestID)
 	}
+}
+
+// pausedMessage is the error text for in-game commands sent while the game
+// is paused.
+const pausedMessage = "The game is paused until every player is back."
+
+// paused reports whether the game is paused: it has started and at least
+// one player is disconnected. While paused, every in-game command is
+// rejected with invalid_phase (PROTOCOL.md §7.3). This is temporary until
+// mid-game reconnect exists; with no way back in, the pause lasts until the
+// room is destroyed.
+func (r *Room) paused() bool {
+	if r.phase == PhaseLobby {
+		return false
+	}
+	return r.connectedCount() < len(r.players)
 }
 
 func (r *Room) connectedCount() int {

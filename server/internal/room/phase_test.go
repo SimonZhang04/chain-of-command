@@ -1,6 +1,7 @@
 package room
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -297,24 +298,123 @@ func TestNonHostLeavingAfterStartKeepsSeat(t *testing.T) {
 	}
 }
 
-func TestHostLeavingAfterStartClosesRoom(t *testing.T) {
-	m := newTestManager(t, defaultTestConfig)
-	_, conns := setupRoom(t, m, "Alice", "Bob", "Carol")
-	alice, bob, carol := conns[0], conns[1], conns[2]
-	send(m, alice, "", protocol.StartGame{})
-	for _, c := range conns {
-		c.take()
-	}
-	m.OnDisconnect(bob)
-	alice.take()
-	carol.take()
+func TestHostLeavingAfterStartPausesGame(t *testing.T) {
+	for _, viaDisconnect := range []bool{true, false} {
+		name := "leave_room"
+		if viaDisconnect {
+			name = "disconnect"
+		}
+		t.Run(name, func(t *testing.T) {
+			m := newTestManager(t, defaultTestConfig)
+			code, conns := setupRoom(t, m, "Alice", "Bob", "Carol")
+			alice, bob, carol := conns[0], conns[1], conns[2]
+			send(m, alice, "", protocol.StartGame{})
+			started := expectState(t, bob)
+			alice.take()
+			carol.take()
 
-	m.OnDisconnect(alice)
-	expectClosed(t, carol, protocol.ReasonHostLeft)
-	expectNothing(t, bob) // disconnected players receive nothing
-	if n := m.roomCount(); n != 0 {
-		t.Errorf("roomCount = %d, want 0", n)
+			if viaDisconnect {
+				m.OnDisconnect(alice)
+			} else {
+				send(m, alice, "", protocol.LeaveRoom{})
+			}
+			expectNothing(t, alice)
+
+			// No room_closed: the room stays, the host is unchanged and
+			// marked disconnected, and the seating order is untouched.
+			s := expectState(t, bob)
+			if !reflect.DeepEqual(s, expectState(t, carol)) {
+				t.Error("snapshots differ")
+			}
+			if s.HostPlayerID != started.HostPlayerID {
+				t.Errorf("host changed: %s → %s", started.HostPlayerID, s.HostPlayerID)
+			}
+			if !s.Players[0].IsHost || s.Players[0].Connected || s.Players[0].Username != "Alice" {
+				t.Errorf("players[0] = %+v, want Alice still host with connected:false", s.Players[0])
+			}
+			if !reflect.DeepEqual(s.Seating.Order, started.Seating.Order) || s.Seating.Order[0] != s.HostPlayerID {
+				t.Errorf("order %v, want unchanged %v with host first", s.Seating.Order, started.Seating.Order)
+			}
+			if n := m.roomCount(); n != 1 {
+				t.Errorf("roomCount = %d, want 1", n)
+			}
+
+			// Nobody can get back in yet: no reconnect in M1.
+			d := newFakeConn()
+			send(m, d, "r", joinReq(code, "Alice"))
+			expectError(t, d, protocol.CodeGameInProgress, "r")
+
+			// Once nobody is connected the room is destroyed.
+			m.OnDisconnect(bob)
+			expectState(t, carol)
+			m.OnDisconnect(carol)
+			if n := m.roomCount(); n != 0 {
+				t.Errorf("roomCount = %d, want 0", n)
+			}
+		})
 	}
+}
+
+func TestPausedGameRejectsInGameCommands(t *testing.T) {
+	cmds := []protocol.Payload{
+		protocol.StartDetection{},
+		protocol.MirrorSeating{},
+		protocol.SwapSeats{PlayerIDA: "a", PlayerIDB: "b"},
+	}
+	for _, leaver := range []string{"host", "non-host"} {
+		t.Run(leaver, func(t *testing.T) {
+			m := newTestManager(t, defaultTestConfig)
+			_, conns := setupRoom(t, m, "Alice", "Bob", "Carol")
+			alice, bob, carol := conns[0], conns[1], conns[2]
+			send(m, alice, "", protocol.StartGame{})
+			for _, c := range conns {
+				c.take()
+			}
+
+			// Not paused yet: the seating commands are still unimplemented
+			// (#8, #9), not paused.
+			send(m, alice, "r0", protocol.MirrorSeating{})
+			if e := expectErrorMsg(t, alice, "r0"); e.Message == pausedMessage {
+				t.Errorf("paused before anyone left")
+			}
+
+			stayer := alice
+			if leaver == "host" {
+				m.OnDisconnect(alice)
+				stayer = bob
+				bob.take()
+			} else {
+				m.OnDisconnect(bob)
+				alice.take()
+			}
+			carol.take()
+
+			for i, cmd := range cmds {
+				for _, c := range []*fakeConn{stayer, carol} {
+					rid := fmt.Sprintf("r%d", i+1)
+					send(m, c, rid, cmd)
+					e := expectErrorMsg(t, c, rid)
+					if e.Code != protocol.CodeInvalidPhase || e.Message != pausedMessage {
+						t.Errorf("%T: got %s %q, want invalid_phase %q", cmd, e.Code, e.Message, pausedMessage)
+					}
+				}
+			}
+		})
+	}
+}
+
+// expectErrorMsg returns the single error message c received.
+func expectErrorMsg(t *testing.T, c *fakeConn, requestID string) protocol.Error {
+	t.Helper()
+	msg := only(t, c)
+	e, ok := msg.Payload.(protocol.Error)
+	if !ok {
+		t.Fatalf("got %T, want error", msg.Payload)
+	}
+	if e.RequestID != requestID {
+		t.Errorf("requestId %q, want %q", e.RequestID, requestID)
+	}
+	return e
 }
 
 func TestIntegrationStartGame(t *testing.T) {
