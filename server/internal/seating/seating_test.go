@@ -44,14 +44,14 @@ func shuffled(rng *rand.Rand, s []string) []string {
 	return out
 }
 
-func mustSolve(t *testing.T, players []string, anchor string, reports Reports, previous []string) Result {
+func mustSolve(t *testing.T, players []string, reports Reports, previous []string) Result {
 	t.Helper()
-	res, err := Solve(players, anchor, reports, previous)
+	res, err := Solve(players, reports, previous)
 	if err != nil {
 		t.Fatalf("Solve: %v", err)
 	}
-	if len(res.Order) != len(players) || res.Order[0] != anchor {
-		t.Fatalf("Order = %v, want %d players with anchor %q first", res.Order, len(players), anchor)
+	if len(res.Order) != len(players) || !sameMembers(res.Order, players) {
+		t.Fatalf("Order = %v, want a permutation of %v", res.Order, players)
 	}
 	return res
 }
@@ -64,23 +64,20 @@ func TestMaxPlayersMatchesConfig(t *testing.T) {
 	}
 }
 
-// TestPreviousReturnedExactly: noise-free input with previous equal to the
-// true order (anchor first) gives back previous exactly, and a mirrored
-// previous gives back the mirrored order.
+// TestPreviousReturnedExactly: with noise-free input, a previous order that is
+// the true cycle comes back exactly, whatever slot it starts at and whichever
+// way round it runs, so a re-detect never moves anyone between seat slots.
 func TestPreviousReturnedExactly(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 	for n := 3; n <= MaxPlayers; n++ {
 		truth := names[:n]
 		reports := exactReports(truth)
 		players := shuffled(rng, truth)
-		anchor := truth[0]
-
-		if got := mustSolve(t, players, anchor, reports, truth).Order; !slices.Equal(got, truth) {
-			t.Errorf("n=%d previous=truth: Order = %v, want %v", n, got, truth)
-		}
-		mirrored := Mirror(truth)
-		if got := mustSolve(t, players, anchor, reports, mirrored).Order; !slices.Equal(got, mirrored) {
-			t.Errorf("n=%d previous=mirrored: Order = %v, want %v", n, got, mirrored)
+		for _, previous := range [][]string{truth, Mirror(truth), rotateBy(truth, n/2), rotateBy(Mirror(truth), 1)} {
+			res := mustSolve(t, players, reports, previous)
+			if !slices.Equal(res.Order, previous) || !res.MatchesPrevious {
+				t.Errorf("n=%d previous=%v: Order = %v (matches %v)", n, previous, res.Order, res.MatchesPrevious)
+			}
 		}
 	}
 }
@@ -99,7 +96,7 @@ func TestOneSidedReports(t *testing.T) {
 			}
 		}
 	}
-	res := mustSolve(t, shuffled(rng, truth), truth[0], reports, nil)
+	res := mustSolve(t, shuffled(rng, truth), reports, nil)
 	if !EquivalentCycles(res.Order, truth) {
 		t.Errorf("Order = %v, want cycle %v", res.Order, truth)
 	}
@@ -117,7 +114,7 @@ func TestMissingPairs(t *testing.T) {
 		delete(reports[a], b)
 		delete(reports[b], a)
 	}
-	res := mustSolve(t, truth, truth[2], reports, nil)
+	res := mustSolve(t, truth, reports, nil)
 	if res.MissingPairs != 2 {
 		t.Errorf("MissingPairs = %d, want 2", res.MissingPairs)
 	}
@@ -132,7 +129,7 @@ func TestMissingReporter(t *testing.T) {
 	truth := names[:6]
 	reports := exactReports(truth)
 	delete(reports, truth[4])
-	res := mustSolve(t, truth, truth[0], reports, nil)
+	res := mustSolve(t, truth, reports, nil)
 	if res.MissingPairs != 0 || !EquivalentCycles(res.Order, truth) {
 		t.Errorf("Order = %v, MissingPairs = %d; want cycle %v, 0", res.Order, res.MissingPairs, truth)
 	}
@@ -150,13 +147,13 @@ func TestInvalidMeasurementsIgnored(t *testing.T) {
 	reports[a][a] = 100
 	reports[a]["ghost"] = 0
 	reports["ghost"] = map[string]float64{a: 0, b: 0}
-	res := mustSolve(t, truth, a, reports, nil)
+	res := mustSolve(t, truth, reports, nil)
 	if res.MissingPairs != 0 || !EquivalentCycles(res.Order, truth) {
 		t.Errorf("Order = %v, MissingPairs = %d; want cycle %v, 0", res.Order, res.MissingPairs, truth)
 	}
 	// Corrupting both directions of a pair makes it missing.
 	reports[b][a] = math.Inf(-1)
-	if res := mustSolve(t, truth, a, reports, nil); res.MissingPairs != 1 {
+	if res := mustSolve(t, truth, reports, nil); res.MissingPairs != 1 {
 		t.Errorf("MissingPairs = %d, want 1", res.MissingPairs)
 	}
 }
@@ -180,7 +177,7 @@ func TestSymmetrisesByMean(t *testing.T) {
 		}
 	}
 	reports["A"]["B"], reports["B"]["A"] = 1.3, 0.7
-	res := mustSolve(t, order, "A", reports, nil)
+	res := mustSolve(t, order, reports, nil)
 	if math.Abs(res.Cost-4) > 1e-9 {
 		t.Errorf("Cost = %v, want 4", res.Cost)
 	}
@@ -201,11 +198,11 @@ func TestDeterministicAndInputsUntouched(t *testing.T) {
 			}
 		}
 	}
-	first := mustSolve(t, truth, truth[0], reports, nil).Order
+	first := mustSolve(t, truth, reports, nil).Order
 	for range 20 {
 		players := shuffled(rng, truth)
 		before := slices.Clone(players)
-		got := mustSolve(t, players, truth[0], reports, nil).Order
+		got := mustSolve(t, players, reports, nil).Order
 		if !slices.Equal(got, first) {
 			t.Fatalf("Order = %v, want %v for every input order", got, first)
 		}
@@ -217,48 +214,49 @@ func TestDeterministicAndInputsUntouched(t *testing.T) {
 
 func TestEdgeCases(t *testing.T) {
 	t.Run("n=0", func(t *testing.T) {
-		if _, err := Solve(nil, "a", nil, nil); !errors.Is(err, ErrNoPlayers) {
+		if _, err := Solve(nil, nil, nil); !errors.Is(err, ErrNoPlayers) {
 			t.Errorf("err = %v, want ErrNoPlayers", err)
 		}
 	})
 	t.Run("n=1", func(t *testing.T) {
-		res := mustSolve(t, []string{"solo"}, "solo", nil, nil)
+		res := mustSolve(t, []string{"solo"}, nil, nil)
 		if !slices.Equal(res.Order, []string{"solo"}) || res.MissingPairs != 0 || res.Cost != 0 {
 			t.Errorf("Result = %+v", res)
 		}
 	})
 	t.Run("n=2", func(t *testing.T) {
 		reports := Reports{"x": {"y": 0.8}}
-		for _, anchor := range []string{"x", "y"} {
-			other := map[string]string{"x": "y", "y": "x"}[anchor]
-			res := mustSolve(t, []string{"y", "x"}, anchor, reports, nil)
-			if !slices.Equal(res.Order, []string{anchor, other}) {
-				t.Errorf("anchor %q: Order = %v", anchor, res.Order)
-			}
-			if math.Abs(res.Cost-1.6) > 1e-9 {
-				t.Errorf("Cost = %v, want 1.6", res.Cost)
-			}
+		res := mustSolve(t, []string{"y", "x"}, reports, nil)
+		if !slices.Equal(res.Order, []string{"x", "y"}) {
+			t.Errorf("Order = %v, want canonical [x y]", res.Order)
+		}
+		if math.Abs(res.Cost-1.6) > 1e-9 {
+			t.Errorf("Cost = %v, want 1.6", res.Cost)
+		}
+		// With a previous order, it comes back as is.
+		if res := mustSolve(t, []string{"x", "y"}, reports, []string{"y", "x"}); !slices.Equal(res.Order, []string{"y", "x"}) {
+			t.Errorf("with previous: Order = %v, want [y x]", res.Order)
 		}
 	})
 	t.Run("n=3", func(t *testing.T) {
 		reports := exactReports([]string{"c", "a", "b"})
-		for _, anchor := range []string{"a", "b", "c"} {
-			res := mustSolve(t, []string{"b", "c", "a"}, anchor, reports, nil)
-			if res.Order[1] > res.Order[2] {
-				t.Errorf("anchor %q: Order = %v, want canonical direction", anchor, res.Order)
+		for _, players := range [][]string{{"b", "c", "a"}, {"a", "c", "b"}, {"c", "a", "b"}} {
+			res := mustSolve(t, players, reports, nil)
+			if !slices.Equal(res.Order, []string{"a", "b", "c"}) {
+				t.Errorf("players %v: Order = %v, want canonical [a b c]", players, res.Order)
 			}
 		}
 	})
 	t.Run("n=16", func(t *testing.T) {
 		truth := names[:16]
-		res := mustSolve(t, slices.Sorted(slices.Values(truth)), truth[5], exactReports(truth), nil)
+		res := mustSolve(t, slices.Sorted(slices.Values(truth)), exactReports(truth), nil)
 		if !EquivalentCycles(res.Order, truth) {
 			t.Errorf("Order = %v, want cycle %v", res.Order, truth)
 		}
 	})
 	t.Run("n=17", func(t *testing.T) {
 		players := append(slices.Clone(names), "qua")
-		if _, err := Solve(players, players[0], exactReports(players), nil); !errors.Is(err, ErrTooManyPlayers) {
+		if _, err := Solve(players, exactReports(players), nil); !errors.Is(err, ErrTooManyPlayers) {
 			t.Errorf("err = %v, want ErrTooManyPlayers", err)
 		}
 	})
@@ -269,22 +267,17 @@ func TestEdgeCases(t *testing.T) {
 			"empty":   {players[0]: {}},
 			"invalid": {players[0]: {players[1]: math.NaN(), players[0]: 1, "ghost": 1}},
 		} {
-			if _, err := Solve(players, players[0], reports, nil); !errors.Is(err, ErrNoData) {
+			if _, err := Solve(players, reports, nil); !errors.Is(err, ErrNoData) {
 				t.Errorf("%s: err = %v, want ErrNoData", name, err)
 			}
 		}
-		if _, err := Solve(names[:2], names[0], nil, nil); !errors.Is(err, ErrNoData) {
+		if _, err := Solve(names[:2], nil, nil); !errors.Is(err, ErrNoData) {
 			t.Errorf("n=2: err = %v, want ErrNoData", err)
-		}
-	})
-	t.Run("anchor not a player", func(t *testing.T) {
-		if _, err := Solve(names[:4], "ghost", exactReports(names[:4]), nil); !errors.Is(err, ErrAnchorNotFound) {
-			t.Errorf("err = %v, want ErrAnchorNotFound", err)
 		}
 	})
 	t.Run("duplicate player", func(t *testing.T) {
 		players := []string{"a", "b", "a"}
-		if _, err := Solve(players, "a", exactReports([]string{"a", "b"}), nil); !errors.Is(err, ErrDuplicatePlayer) {
+		if _, err := Solve(players, exactReports([]string{"a", "b"}), nil); !errors.Is(err, ErrDuplicatePlayer) {
 			t.Errorf("err = %v, want ErrDuplicatePlayer", err)
 		}
 	})

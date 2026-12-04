@@ -103,9 +103,6 @@ func TestStartGameEntersSeating(t *testing.T) {
 	if !reflect.DeepEqual(first.Seating, want) {
 		t.Errorf("seating = %+v\nwant %+v", first.Seating, want)
 	}
-	if first.Seating.Order[0] != first.HostPlayerID {
-		t.Error("host is not at order[0]")
-	}
 
 	// On the wire: readyPlayerIds is [] (not null) and the optional
 	// detection fields are absent.
@@ -332,8 +329,8 @@ func TestHostLeavingAfterStartPausesGame(t *testing.T) {
 			if !s.Players[0].IsHost || s.Players[0].Connected || s.Players[0].Username != "Alice" {
 				t.Errorf("players[0] = %+v, want Alice still host with connected:false", s.Players[0])
 			}
-			if !reflect.DeepEqual(s.Seating.Order, started.Seating.Order) || s.Seating.Order[0] != s.HostPlayerID {
-				t.Errorf("order %v, want unchanged %v with host first", s.Seating.Order, started.Seating.Order)
+			if !reflect.DeepEqual(s.Seating.Order, started.Seating.Order) {
+				t.Errorf("order %v, want unchanged %v", s.Seating.Order, started.Seating.Order)
 			}
 			if n := m.roomCount(); n != 1 {
 				t.Errorf("roomCount = %d, want 1", n)
@@ -462,8 +459,9 @@ func TestMigratedHostCanStartGame(t *testing.T) {
 	if s.Phase != string(PhaseSeating) || s.Seating == nil {
 		t.Fatalf("phase %q seating %v, want seating", s.Phase, s.Seating)
 	}
-	if s.Seating.Order[0] != s.HostPlayerID {
-		t.Errorf("order[0] = %s, want new host %s", s.Seating.Order[0], s.HostPlayerID)
+	// The first seating is join order; the old host is gone.
+	if want := []string{s.Players[0].ID, s.Players[1].ID}; !reflect.DeepEqual(s.Seating.Order, want) {
+		t.Errorf("order = %v, want join order %v", s.Seating.Order, want)
 	}
 	assertHost(t, s, "Bob")
 }

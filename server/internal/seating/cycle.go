@@ -51,67 +51,69 @@ func Mirror(order []string) []string {
 	return out
 }
 
-// Orient rotates the cycle order so anchor is at index 0, then picks one of
-// its two directions. It returns a new slice and does not modify its inputs.
+// Orient picks where the cycle order starts and which way it runs, and
+// returns it as a new slice. It does not modify its inputs.
+//
+// Indices in an order are seat slots: stable positions around the table. No
+// player, the host included, is special; every phone's local rotation is
+// relative to the slots (docs/architecture.md §6). So a new detection must
+// line up with the slots of the order before it.
 //
 // previous is the order the caller expects to see: the last order for a plain
 // re-detect, or, when the caller knows two players swapped seats, the last
-// order with that swap applied (Swap). If previous holds the same players as
-// order and starts with anchor, Orient picks the direction that puts the most
-// players at the same index as in previous. So when the detected cycle is the
-// expected one, Orient returns previous exactly: after a known swap, exactly
-// the two swapped players move and everyone else keeps their index.
+// order with that swap applied (Swap). If previous holds the same players,
+// Orient tries every rotation and both directions of order and picks the one
+// that puts the most players at the same index as in previous. When the
+// detected cycle is the expected one, Orient therefore returns previous
+// exactly: after a known swap only the two swapped players change slot, and
+// everyone else, the host included, keeps theirs.
 //
 // Callers must pass the expected order, not the pre-swap one, after a known
-// swap. Matching the pre-swap order is ambiguous: with 3–4 players some swaps
-// give the same cycle as before (it looks like nothing changed), with 5–6
-// players a swap of two players seated symmetrically about the host matches
-// its mirror image equally well, and when the host is one of the two, nearly
-// every index shifts because indices are counted from the host.
+// swap: distances cannot tell a seating from its mirror image, so matching the
+// pre-swap order can pick the mirror image of a different swap.
 //
-// If both directions match equally many, Orient picks the one going the same
-// way round as previous (more players whose next neighbour is the same as in
-// previous). If that is also tied, or previous is empty, holds different
-// players, or does not start with anchor, the direction is canonical: the
-// element at index 1 is lexicographically smaller than the last element. The
-// host never changes once the game has started, so in practice previous
-// always starts with the anchor.
-//
-// If anchor is not in order, the rotation is skipped (order[0] stays first)
-// and only the direction is chosen.
-func Orient(order []string, anchor string, previous []string) []string {
+// Ties go to the candidate running the same way round as previous (more
+// players whose next neighbour is the same), then to the lexicographically
+// smallest candidate. With previous empty or holding different players, the
+// result is canonical: the lexicographically smallest ID at index 0, and the
+// smaller of its two neighbours at index 1.
+func Orient(order []string, previous []string) []string {
 	n := len(order)
-	rotated := rotateTo(order, anchor)
-	if n < 3 {
-		return rotated // both directions are the same cycle
+	if n == 0 {
+		return []string{}
 	}
-	mirrored := Mirror(rotated)
-
-	if len(previous) > 0 && previous[0] == rotated[0] && sameMembers(rotated, previous) {
-		if r, m := sameIndex(rotated, previous), sameIndex(mirrored, previous); r != m {
-			if r > m {
-				return rotated
-			}
-			return mirrored
-		}
-		if r, m := sharedSuccessors(rotated, previous), sharedSuccessors(mirrored, previous); r != m {
-			if r > m {
-				return rotated
-			}
-			return mirrored
+	candidates := make([][]string, 0, 2*n)
+	for _, dir := range [][]string{order, reversed(order)} {
+		for r := 0; r < n; r++ {
+			candidates = append(candidates, rotateBy(dir, r))
 		}
 	}
 
-	if rotated[1] < rotated[n-1] {
-		return rotated
+	if len(previous) == n && sameMembers(order, previous) {
+		best := candidates[0]
+		bestSame, bestSucc := sameIndex(best, previous), sharedSuccessors(best, previous)
+		for _, c := range candidates[1:] {
+			same, succ := sameIndex(c, previous), sharedSuccessors(c, previous)
+			if same > bestSame ||
+				same == bestSame && succ > bestSucc ||
+				same == bestSame && succ == bestSucc && slices.Compare(c, best) < 0 {
+				best, bestSame, bestSucc = c, same, succ
+			}
+		}
+		return best
 	}
-	return mirrored
+
+	// Canonical: smallest ID first, then its smaller neighbour.
+	start := slices.Index(order, slices.Min(order))
+	out := rotateBy(order, start)
+	if n >= 3 && out[1] > out[n-1] {
+		out = Mirror(out)
+	}
+	return out
 }
 
-// Swap returns order with players a and b exchanging seats. Everyone else
-// keeps their index. If one of them is order[0] (the host, whose seat is
-// index 0), the result is rotated so the host is back at index 0; the host's
-// neighbours change, so the other indices shift. Swapping a player with
+// Swap returns order with players a and b exchanging seat slots. Every other
+// player, the host included, keeps their index. Swapping a player with
 // themselves returns a copy of order. Swap does not modify order.
 //
 // Use the result as previous for Solve or Orient when re-detecting after a
@@ -126,18 +128,23 @@ func Swap(order []string, a, b string) ([]string, error) {
 	}
 	out := slices.Clone(order)
 	out[i], out[j] = out[j], out[i]
-	return rotateTo(out, order[0]), nil
+	return out, nil
 }
 
-// rotateTo returns a copy of order rotated so that id is at index 0, or an
-// unrotated copy if id is not in order.
-func rotateTo(order []string, id string) []string {
+// rotateBy returns a copy of order starting at index k.
+func rotateBy(order []string, k int) []string {
 	n := len(order)
-	start := max(slices.Index(order, id), 0)
 	out := make([]string, n)
 	for i := range n {
-		out[i] = order[(start+i)%n]
+		out[i] = order[(k+i)%n]
 	}
+	return out
+}
+
+// reversed returns a reversed copy of order.
+func reversed(order []string) []string {
+	out := slices.Clone(order)
+	slices.Reverse(out)
 	return out
 }
 

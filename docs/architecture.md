@@ -180,14 +180,21 @@ The state machine lives in `server/internal/room/phase.go`. To add a phase:
 ```
 
 - **`order`** is an array of player IDs listed **clockwise** (as seen from
-  above the table). **The host is always at index 0**, and every other position
-  is relative to the host. It contains every player in the room, including
-  disconnected ones, who keep their seat. The server re-establishes
-  `order[0] == hostPlayerId` after every change (detection, swap, mirror).
-  When the host swaps seats with someone, the whole order is rotated back so
-  the host is at index 0 again. On screen the host's dot stays put and the
-  rest of the table appears to shift around it, which is correct relative to
-  the host.
+  above the table). **Each index is a seat slot**, a stable position around
+  the table. **No player is pinned to an index, and the host's seat is not
+  special**: the host is just one of the players. It contains every player in
+  the room, including disconnected ones, who keep their seat.
+- **Slots are stable across updates.** The first `order` (on `start_game`)
+  assigns slots arbitrarily (join order). After that, the server keeps slots
+  lined up with the previous `order`:
+  - a swap exchanges exactly two entries and nobody else's index changes, the
+    host included;
+  - a re-detect is rotated and oriented to best match the expected order
+    (§7, "Solving");
+  - only Mirror moves everyone, because it deliberately flips the table.
+
+  So on every phone, only the players who actually changed seats move on
+  screen, including during live swaps in the UI.
 - **Game adjacency depends only on `order`.** The neighbours of `order[i]` are
   `order[(i-1+n) % n]` (counter-clockwise neighbour) and `order[(i+1) % n]`
   (clockwise neighbour). Milestone 2 speaking order, swaps and "next player in
@@ -201,15 +208,19 @@ Each player can spin the circle on their own phone to line it up with how they
 see the table. This rotation (`localRotation`, in degrees) is **purely local
 UI state**: it is never sent to the server and never affects game logic.
 
-Because the host is pinned at index 0, a local rotation always means "where
-the host's seat is drawn". When a snapshot changes `order` (re-detect, swap,
-mirror), the phone keeps its `localRotation` and slots the updated positions
-in around the host, so a player's rotation is never undone by an update.
+A local rotation means "where **slot 0** is drawn". It is relative to the
+slots, **not to any player** (not the host, and not the viewer). When a
+snapshot changes `order` (re-detect, swap, mirror), the phone keeps its
+`localRotation`. Slots are stable (above), so only players who changed slot
+move on screen, and a player's rotation is never undone by an update. Tying
+the rotation to a player would make the whole table spin on that player's
+screen whenever they were swapped.
 
-Recommended default (a UI choice for #16, not part of the protocol): start
-with `localRotation` set so the player's **own** seat is drawn at the bottom
-(6 o'clock), like looking across the table from their chair. For the player at
-index `k` of `n`, that is `localRotation = 180 − k * 360 / n`.
+Recommended default (a UI choice for #16, not part of the protocol): when the
+seating first appears, set `localRotation` once so the player's **own** seat is
+drawn at the bottom (6 o'clock), like looking across the table from their
+chair. For the player at index `k` of `n`, that is
+`localRotation = 180 − k * 360 / n`. Don't recompute it on later updates.
 
 ### Slot-angle convention (normative)
 
@@ -238,8 +249,8 @@ Detection uses only **distances** between phones (§7). Two facts follow:
 
 - **Rotation.** Distances don't say where the "start" of a circle is.
   `[A,B,C,D]` and `[B,C,D,A]` describe the same table. This is harmless:
-  adjacency is identical, and the server always rotates the result so the
-  host is at index 0.
+  adjacency is identical, and the server rotates the result to line up with
+  the previous slots.
 - **Mirror image.** Reflecting every position across a line changes no
   distance at all, so a distance-only solver can't tell `[A,B,C,D]` (clockwise)
   from `[A,D,C,B]`. The neighbours are the same, but "clockwise" and
@@ -359,26 +370,21 @@ batching is unnecessary and none of the above are needed.
    convex position, the shortest closed tour through every point is exactly
    the order around the hull. With n ≤ 16 (the `MAX_PLAYERS` cap) the server solves this exactly
    (Held-Karp). Full specification: #7.
-3. **Anchor and orient.** The server rotates the cycle so the host is at
-   index 0. Of the two remaining directions, it picks the one that best matches
-   the **expected** order, so a re-detect that finds the expected seating
-   doesn't move anyone on screen. The expected order is the previous `order`
-   for a plain re-detect. When the server knows two players swapped seats
-   (#9's `swap_seats`, Milestone 2 swaps), it is the previous order with that
-   swap applied (`seating.Swap`). The result is then exactly the expected
-   order, with only the two swapped players moved, and `MatchesPrevious`
-   reports whether detection agrees. Matching the pre-swap order instead is
-   ambiguous:
-   - 3–4 players: some swaps produce the same cycle as before.
-   - 5–6 players: swapping two players seated symmetrically about the host
-     looks like the mirror image of a different swap.
-   - Any size: a swap involving the host shifts every index, because indices
-     are counted from the host.
-
-   From 5 players up, every single swap changes the cycle, so detection can
-   confirm it happened. At 3–4 players it sometimes can't. The host never
-   changes once the game has started, so the expected order always starts
-   with the host.
+3. **Line up with the slots.** Indices are seat slots, and no player (the
+   host included) is special. Of every rotation and both directions of the
+   cycle, the server picks the one that best matches the **expected** order,
+   so a re-detect that finds the expected seating doesn't move anyone on
+   screen. The expected order is the previous `order` for a plain re-detect.
+   When the server knows two players swapped seats (#9's `swap_seats`, or
+   Milestone 2 swaps if the leader enters them), it is the previous order with
+   that swap applied (`seating.Swap`). The result is then exactly the expected
+   order, with only the two swapped players changing slot, and
+   `MatchesPrevious` reports whether detection agrees. Matching the pre-swap
+   order instead is ambiguous at 3–6 players: a swap can look like the mirror
+   image of a different swap (or, at 4 players, of no swap at all). From 7
+   players up it isn't. From 5 players up, every single swap changes the
+   cycle, so detection can confirm the swap happened. Unknown swaps
+   (players moving freely) are #44.
 
 ### Attempt lifecycle (server, #8)
 

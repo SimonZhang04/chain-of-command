@@ -16,11 +16,12 @@
 //
 // Distances fix the cycle only up to rotation (where the list starts) and
 // reflection (clockwise versus counter-clockwise): mirroring every position
-// changes no distance. The solver removes the rotation by putting the anchor
-// (the host) at index 0, and picks a direction either to match the expected
-// order (the previous one, or the previous one with a known swap applied; see
-// Orient and Swap) or, without one, by a canonical rule. It cannot know the
-// true direction; the host corrects it with the Mirror control (#9/#18).
+// changes no distance. Indices in an order are seat slots, and no player (the
+// host included) is special. The solver picks the rotation and direction that
+// best line up with the expected order (the previous one, or the previous one
+// with a known swap applied; see Orient and Swap) or, without one, a
+// canonical rule. It cannot know the true direction; the host corrects it
+// with the Mirror control (#9/#18).
 //
 // The package is pure: no I/O, no global mutable state, and the same inputs
 // always produce the same output (independent of map iteration order and of
@@ -51,7 +52,8 @@ type Reports map[string]map[string]float64
 
 // Result is the outcome of Solve.
 type Result struct {
-	// Order lists every player around the table, anchor at index 0.
+	// Order lists every player clockwise around the table. Indices are seat
+	// slots, lined up with previous (see Orient).
 	Order []string
 	// MissingPairs counts unordered pairs with no usable measurement in
 	// either direction; their distances were imputed.
@@ -61,7 +63,7 @@ type Result struct {
 	Cost float64
 	// MatchesPrevious reports whether the detected seating is the same
 	// cycle as previous (up to rotation and reflection). Order then equals
-	// previous exactly, provided previous starts with the anchor. After a
+	// previous exactly. After a
 	// known swap, pass Swap(last, a, b) as previous: false means the players
 	// are not seated as expected. With 5 or more players every single swap
 	// changes the cycle, so true confirms the swap happened. With 3–4
@@ -77,8 +79,6 @@ var (
 	ErrTooManyPlayers = errors.New("seating: too many players")
 	// ErrDuplicatePlayer is returned when a player ID appears twice in players.
 	ErrDuplicatePlayer = errors.New("seating: duplicate player")
-	// ErrAnchorNotFound is returned when the anchor is not one of the players.
-	ErrAnchorNotFound = errors.New("seating: anchor is not a player")
 	// ErrUnknownPlayer is returned by Swap when a player is not in the order.
 	ErrUnknownPlayer = errors.New("seating: unknown player")
 	// ErrNoData is returned when there are at least two players but no usable
@@ -96,15 +96,15 @@ var (
 //  2. Impute each missing pair (no usable value in either direction) as
 //     1.5 × the largest symmetrised distance, counting it in MissingPairs.
 //  3. Find the exact minimum-cost Hamiltonian cycle (Held-Karp).
-//  4. Rotate the cycle so anchor is at index 0 and choose its direction
-//     with Orient(cycle, anchor, previous).
+//  4. Line the cycle up with previous (rotation and direction) with
+//     Orient(cycle, previous).
 //
 // previous is the expected order: the last order for a plain re-detect, or
 // Swap(last, a, b) after a known swap (see Orient for why the pre-swap order
-// must not be passed). anchor must be in players. previous may be nil. With one player the result
+// must not be passed). previous may be nil. With one player the result
 // is just that player; with two or more players and no usable distance at all
 // Solve returns ErrNoData.
-func Solve(players []string, anchor string, reports Reports, previous []string) (Result, error) {
+func Solve(players []string, reports Reports, previous []string) (Result, error) {
 	n := len(players)
 	switch {
 	case n == 0:
@@ -120,9 +120,6 @@ func Solve(players []string, anchor string, reports Reports, previous []string) 
 		if ids[i] == ids[i-1] {
 			return Result{}, fmt.Errorf("%w: %q", ErrDuplicatePlayer, ids[i])
 		}
-	}
-	if _, found := slices.BinarySearch(ids, anchor); !found {
-		return Result{}, fmt.Errorf("%w: %q", ErrAnchorNotFound, anchor)
 	}
 	if n == 1 {
 		return Result{Order: ids, MatchesPrevious: slices.Equal(previous, ids)}, nil
@@ -146,7 +143,7 @@ func Solve(players []string, anchor string, reports Reports, previous []string) 
 		order[i] = ids[idx]
 	}
 	return Result{
-		Order:           Orient(order, anchor, previous),
+		Order:           Orient(order, previous),
 		MissingPairs:    missing,
 		Cost:            cost,
 		MatchesPrevious: len(previous) == n && EquivalentCycles(order, previous),

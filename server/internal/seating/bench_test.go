@@ -10,7 +10,7 @@ func benchmarkSolve(b *testing.B, n int) {
 	tr := makeTrial(rng, shapes[0], n, 0.05)
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := Solve(tr.players, tr.anchor, tr.reports, nil); err != nil {
+		if _, err := Solve(tr.players, tr.reports, nil); err != nil {
 			b.Fatal(err)
 		}
 	}
