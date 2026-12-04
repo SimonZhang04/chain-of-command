@@ -44,6 +44,14 @@ public final class GameSession {
     @ObservationIgnored private let sleep: @MainActor (Duration) async -> Void
     /// Bumped whenever a reconnect starts or stops, so an older loop exits.
     @ObservationIgnored private var reconnectGeneration = 0
+    /// Counts sockets opened; lets returnedToForeground() tell whether the
+    /// socket is still the one from before the app went to the background.
+    @ObservationIgnored private var connectionEpoch = 0
+    @ObservationIgnored private var epochAtBackground: Int?
+    /// True while a reconnect loop is opening sockets. The loop handles its
+    /// own connect failures (with backoff), so a failed attempt's
+    /// `.disconnected` must not start another loop.
+    @ObservationIgnored private var reconnectLoopRunning = false
 
     /// Waits between reconnect attempts (after an immediate first try). The
     /// last value repeats until the server answers or the player leaves.
@@ -89,13 +97,30 @@ public final class GameSession {
         tearDown()
     }
 
+    /// Call when the app goes to the background.
+    public func enteredBackground() {
+        epochAtBackground = connectionEpoch
+    }
+
     /// Call when the app returns to the foreground. iOS usually closed the
     /// socket while the app was in the background, but may only report it
     /// later, so in a room this resumes on a fresh socket right away. If the
     /// old socket did survive, the server hands the seat to the new one
     /// (PROTOCOL.md §7.11), so this is always safe.
+    ///
+    /// Exception, found on a device: iOS may report the dead socket *before*
+    /// the app becomes active, and the drop handler has then already resumed
+    /// on a fresh socket. Replacing that healthy socket would cost a second
+    /// resume (and a visible disconnect for everyone else), so if a new socket
+    /// was opened since the app went to the background, keep it.
     public func returnedToForeground() {
+        let backgroundEpoch = epochAtBackground
+        epochAtBackground = nil
         guard room != nil else { return }
+        if let backgroundEpoch, backgroundEpoch != connectionEpoch,
+           connectionStatus == .connected || isReconnecting {
+            return
+        }
         startReconnecting()
     }
 
@@ -158,6 +183,7 @@ public final class GameSession {
         case .connecting, .connected:
             break // ensureConnected() tracks these directly, without waiting on the stream
         case .disconnected:
+            if reconnectLoopRunning { return } // the loop retries on its own, with backoff
             dropConnection()
             if room != nil {
                 // The server holds our seat (PROTOCOL.md §7.3): get it back.
@@ -187,6 +213,7 @@ public final class GameSession {
     private func stopReconnecting() {
         reconnectGeneration += 1
         isReconnecting = false
+        reconnectLoopRunning = false
     }
 
     /// Opens a fresh socket and sends `resume_session`, retrying with
@@ -194,6 +221,11 @@ public final class GameSession {
     /// message: `room_joined` (resumed) or `session_not_found` (gone). A drop
     /// before either restarts this loop.
     private func reconnectLoop(token: String, generation: Int) async {
+        reconnectLoopRunning = true
+        defer {
+            // A newer loop may have started; only the current one clears it.
+            if generation == reconnectGeneration { reconnectLoopRunning = false }
+        }
         var attempt = 0
         while generation == reconnectGeneration, room != nil {
             if attempt > 0 {
@@ -204,6 +236,8 @@ public final class GameSession {
             dropConnection()
             guard await ensureConnected() else { continue }
             guard generation == reconnectGeneration else { return }
+            // Connected: from here a drop is a real drop and must restart.
+            reconnectLoopRunning = false
             await send(.resumeSession(.init(sessionToken: token)))
             return
         }
@@ -230,6 +264,7 @@ public final class GameSession {
 
         let connection = makeConnection()
         self.connection = connection
+        connectionEpoch += 1
         connectionStatus = .connecting
         listen(to: connection)
         let url = serverURL()

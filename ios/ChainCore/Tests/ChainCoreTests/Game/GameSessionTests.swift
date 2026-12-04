@@ -320,6 +320,44 @@ struct GameSessionTests {
         #expect(factory.latest.sentMessages == [.resumeSession(.init(sessionToken: "secret"))])
     }
 
+    @Test("Device order: drop reported before the app is active → one resume, and returning keeps the fresh socket")
+    func dropReportedBeforeActive() async {
+        // Seen on an iPhone 18 Pro: on return, iOS reports the dead
+        // pre-background socket while the app is still inactive. The drop
+        // handler resumes on a fresh socket; the foreground hook must then
+        // leave that healthy socket alone (it used to replace it, causing a
+        // second resume and a visible disconnect for everyone else).
+        let session = await joinedSession()
+        session.enteredBackground()
+        let old = factory.latest
+        session.handle(.disconnected(URLError(.networkConnectionLost)))
+        await waitUntil { factory.latest !== old && !factory.latest.sent.isEmpty }
+        let fresh = factory.latest
+        session.handle(TestRooms.joined(TestRooms.room(version: 2), as: "h"))
+        #expect(!session.isReconnecting)
+
+        session.returnedToForeground()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(factory.latest === fresh, "no further socket")
+        #expect(fresh.disconnectCount == 0, "the resumed socket is kept")
+        #expect(!session.isReconnecting)
+    }
+
+    @Test("Other order: returning first, then the old socket's late drop report → one resume")
+    func dropReportedAfterActive() async {
+        let session = await joinedSession()
+        session.enteredBackground()
+        let old = factory.latest
+        let before = factory.made.count
+        session.returnedToForeground()
+        old.drop(URLError(.networkConnectionLost)) // the late report
+        await waitUntil { factory.made.count > before && !factory.latest.sent.isEmpty }
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(factory.made.count == before + 1, "exactly one new socket")
+        #expect(factory.latest.disconnectCount == 0)
+        #expect(factory.latest.sentMessages == [.resumeSession(.init(sessionToken: "secret"))])
+    }
+
     @Test("resumeIfNeeded does nothing while connected")
     func resumeIfNeededConnected() async {
         let session = await joinedSession()

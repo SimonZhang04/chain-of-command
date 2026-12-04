@@ -18,13 +18,15 @@ public enum ServerConnectionError: Error, Equatable {
     case alreadyUsed
     /// `send` was called before `connect` succeeded or after disconnecting.
     case notConnected
+    /// The server didn't answer the opening handshake in time.
+    case timedOut
 }
 
 /// One WebSocket session with the game server (PROTOCOL.md §1).
 ///
 /// A connection is single-use: `connect` once; after it disconnects (either
 /// side), both streams finish, and the app creates a new connection to try
-/// again. Reconnect/resume is Milestone 3.
+/// again. Resuming the seat on the new connection is `GameSession`'s job.
 ///
 /// `@MainActor` because its only consumer, the game session store (#12), is
 /// main-actor UI state. All socket I/O is `await`ed, so the main thread never
@@ -53,6 +55,10 @@ extension ServerConnection {
 public final class WebSocketServerConnection: ServerConnection {
     /// PROTOCOL.md §1: clients SHOULD ping every 20 s.
     public static let defaultPingInterval: Duration = .seconds(20)
+    /// How long `connect` waits for the server before giving up. Without it,
+    /// an unreachable server left the app spinning for over a minute (found
+    /// on a device on a network that couldn't reach the server).
+    public static let defaultConnectTimeout: Duration = .seconds(10)
 
     public let messages: AsyncStream<ServerMessage>
     public let state: AsyncStream<ConnectionState>
@@ -61,6 +67,7 @@ public final class WebSocketServerConnection: ServerConnection {
     private let stateContinuation: AsyncStream<ConnectionState>.Continuation
     private let makeTransport: @Sendable (URL) -> any WebSocketTransport
     private let pingInterval: Duration
+    private let connectTimeout: Duration
     private let logger = Logger(subsystem: "com.chainofcommand.app", category: "Networking")
 
     private enum Lifecycle {
@@ -74,9 +81,11 @@ public final class WebSocketServerConnection: ServerConnection {
 
     public init(
         pingInterval: Duration = defaultPingInterval,
+        connectTimeout: Duration = defaultConnectTimeout,
         makeTransport: @escaping @Sendable (URL) -> any WebSocketTransport = { URLSessionWebSocketTransport(url: $0) }
     ) {
         self.pingInterval = pingInterval
+        self.connectTimeout = connectTimeout
         self.makeTransport = makeTransport
         (messages, messagesContinuation) = AsyncStream.makeStream(of: ServerMessage.self)
         (state, stateContinuation) = AsyncStream.makeStream(of: ConnectionState.self)
@@ -90,7 +99,7 @@ public final class WebSocketServerConnection: ServerConnection {
         let transport = makeTransport(url)
         self.transport = transport
         do {
-            try await transport.open()
+            try await open(transport, timeout: connectTimeout)
         } catch {
             finish(with: error)
             throw error
@@ -115,6 +124,28 @@ public final class WebSocketServerConnection: ServerConnection {
     }
 
     // MARK: Internals
+
+    /// Opens the transport, or throws `.timedOut` if it hasn't answered in
+    /// time. The open isn't awaited past the deadline (a hung handshake
+    /// doesn't respond to cancellation); `finish` closes the socket instead.
+    private func open(_ transport: any WebSocketTransport, timeout: Duration) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            let gate = ResumeOnce(continuation)
+            let timer = Task { @MainActor in
+                guard (try? await Task.sleep(for: timeout)) != nil else { return } // cancelled
+                gate.resume(with: .failure(ServerConnectionError.timedOut))
+            }
+            Task { @MainActor in
+                do {
+                    try await transport.open()
+                    gate.resume(with: .success(()))
+                } catch {
+                    gate.resume(with: .failure(error))
+                }
+                timer.cancel()
+            }
+        }
+    }
 
     private func receiveLoop(_ transport: any WebSocketTransport) async {
         let decoder = JSONDecoder()
@@ -177,5 +208,20 @@ public final class WebSocketServerConnection: ServerConnection {
         if wasOpen, let transport {
             Task { await transport.close() }
         }
+    }
+}
+
+/// Resumes a continuation at most once (whichever of several racers wins).
+@MainActor
+private final class ResumeOnce {
+    private var continuation: CheckedContinuation<Void, any Error>?
+
+    init(_ continuation: CheckedContinuation<Void, any Error>) {
+        self.continuation = continuation
+    }
+
+    func resume(with result: Result<Void, any Error>) {
+        continuation?.resume(with: result)
+        continuation = nil
     }
 }

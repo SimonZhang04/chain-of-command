@@ -18,6 +18,10 @@ actor FakeWebSocketTransport: WebSocketTransport {
     private var pingError: (any Error)?
 
     func failOpen(with error: any Error) { openError = error }
+    /// Make open() hang (an unreachable server) until close() is called.
+    func hangOnOpen() { hangsOnOpen = true }
+    private var hangsOnOpen = false
+    private var openWaiter: CheckedContinuation<Void, any Error>?
     func failPings(with error: any Error) { pingError = error }
 
     func push(_ frame: WebSocketFrame) { deliver(.success(frame)) }
@@ -37,6 +41,9 @@ actor FakeWebSocketTransport: WebSocketTransport {
 
     func open() async throws {
         if let openError { throw openError }
+        if hangsOnOpen {
+            try await withCheckedThrowingContinuation { openWaiter = $0 }
+        }
     }
 
     func send(text: String) async throws {
@@ -55,6 +62,8 @@ actor FakeWebSocketTransport: WebSocketTransport {
 
     func close() async {
         isClosed = true
+        openWaiter?.resume(throwing: CancellationError())
+        openWaiter = nil
         deliver(.failure(CancellationError()))
     }
 }
@@ -65,8 +74,25 @@ struct WebSocketServerConnectionTests {
     let transport = FakeWebSocketTransport()
     let url = URL(string: "ws://localhost:8080/ws")!
 
-    func makeConnection(pingInterval: Duration = .seconds(3600)) -> WebSocketServerConnection {
-        WebSocketServerConnection(pingInterval: pingInterval, makeTransport: { [transport] _ in transport })
+    func makeConnection(pingInterval: Duration = .seconds(3600), connectTimeout: Duration = .seconds(3600)) -> WebSocketServerConnection {
+        WebSocketServerConnection(
+            pingInterval: pingInterval, connectTimeout: connectTimeout,
+            makeTransport: { [transport] _ in transport })
+    }
+
+    @Test("An unreachable server times out instead of hanging; the socket is closed")
+    func connectTimeout() async throws {
+        await transport.hangOnOpen()
+        let connection = makeConnection(connectTimeout: .milliseconds(50))
+        await #expect(throws: ServerConnectionError.timedOut) { try await connection.connect(to: url) }
+        let states = await allStates(connection)
+        #expect(states.last?.isDisconnected == true)
+        await waitUntil { await transport.isClosed }
+    }
+
+    @Test("Default connect timeout is 10 s")
+    func defaultConnectTimeout() {
+        #expect(WebSocketServerConnection.defaultConnectTimeout == .seconds(10))
     }
 
     private func roomClosed(_ reason: String) -> String {

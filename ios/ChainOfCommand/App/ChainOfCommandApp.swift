@@ -20,6 +20,7 @@ struct ChainOfCommandApp: App {
             switch phase {
             case .background:
                 wasInBackground = true
+                session.enteredBackground()
             case .active where wasInBackground:
                 // iOS usually closed the socket while we were away; get the
                 // seat back right away instead of waiting to notice (#41).
