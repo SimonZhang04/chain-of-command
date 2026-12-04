@@ -239,6 +239,27 @@ func TestServerSendAndClose(t *testing.T) {
 	waitFor(t, rec.onDisc, "OnDisconnect")
 }
 
+// A client dropped for a full send buffer has stopped reading, so it will
+// never answer a close handshake. The server must not wait for one (the
+// library would wait about 5 s). Regression test for the flake in
+// TestSlowClientDoesNotBlockOthers: when the write loop was idle at the
+// moment of closing, the disconnect landed right at its 5 s limit.
+func TestSlowClientIsDroppedWithoutWaitingForCloseHandshake(t *testing.T) {
+	rec := newRecorder()
+	_, url := startServer(t, rec, Options{WriteTimeout: 500 * time.Millisecond})
+
+	slow := dial(t, url) // never reads after this point
+	write(t, slow, websocket.MessageText, `{"type":"leave_room","payload":{}}`)
+	slowConn := waitFor(t, rec.onMessage, "slow OnMessage").(*conn)
+
+	start := time.Now()
+	slowConn.closeWith(websocket.StatusPolicyViolation, "send buffer full")
+	waitFor(t, rec.onDisc, "slow OnDisconnect")
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("dropping a non-reading client took %v; it should not wait for a close handshake", d)
+	}
+}
+
 func TestSlowClientDoesNotBlockOthers(t *testing.T) {
 	rec := newRecorder()
 	_, url := startServer(t, rec, Options{SendBuffer: 4, WriteTimeout: 500 * time.Millisecond})
