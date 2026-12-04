@@ -55,6 +55,10 @@ NearbyInteraction needs physical UWB-capable iPhones: the iOS Simulator has no U
 - Acceptance criteria must be runnable in simulator or CI: pure-logic tests, fake-session conformance tests, deterministic simulated measurements. Anything that isn't belongs in the device issue, not here.
 - Physical-device verification is tracked in a separate issue labeled `needs-device` (the Milestone 1 sign-off is currently #19). Implementation issues say so in their checklist instead of requesting device runs — e.g. "Physical-device verification is tracked in #19."
 - An agent must never claim on-device behavior was verified when it could not run it. Mark hardware-dependent criteria as unverified and defer to the `needs-device` issue.
+- **Concurrent `NISession` limit — open question.** Apple publishes no limit, and old reports say 2–3 sessions per phone, while a full table needs up to 15. It's being measured in #28; see `docs/architecture.md` §7, "Concurrent session limit". Until #28 closes, any issue that touches ranging, detection timing, `windowMs`, or the detection protocol must:
+  - link #28 and that section in its Context;
+  - not design around a particular limit;
+  - not add the batching follow-ups (a "begin sampling" broadcast, slot-scaled windows, a frozen participant list) unless #28 has decided they're needed.
 
 ## Bug Issues
 
