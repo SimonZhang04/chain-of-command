@@ -1,7 +1,8 @@
 # Chain of Command server
 
-The authoritative game server: a Go module using Gin for HTTP. Clients will
-connect over a WebSocket at `/ws` (added in #4). See
+The authoritative game server: a Go module using Gin for HTTP. Clients
+connect over a WebSocket at `/ws` (protocol types in `internal/protocol`,
+transport in `internal/ws`). See
 [`docs/architecture.md`](../docs/architecture.md) and
 [`protocol/PROTOCOL.md`](../protocol/PROTOCOL.md).
 

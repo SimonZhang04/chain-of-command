@@ -2,7 +2,11 @@ module github.com/SimonZhang04/chain-of-command/server
 
 go 1.27.4
 
-require github.com/gin-gonic/gin v1.12.0
+require (
+	github.com/coder/websocket v1.8.15
+	github.com/gin-gonic/gin v1.12.0
+	go.uber.org/goleak v1.3.0
+)
 
 require (
 	github.com/bytedance/gopkg v0.1.3 // indirect
