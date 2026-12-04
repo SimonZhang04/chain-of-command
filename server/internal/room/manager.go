@@ -7,6 +7,7 @@ package room
 import (
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/SimonZhang04/chain-of-command/server/internal/protocol"
 	"github.com/SimonZhang04/chain-of-command/server/internal/ws"
@@ -18,6 +19,8 @@ type Config struct {
 	MinPlayers int
 	// MaxPlayers is a room's capacity.
 	MaxPlayers int
+	// DetectionWindow is sent to clients as seating.detection.windowMs.
+	DetectionWindow time.Duration
 }
 
 // Manager implements ws.Handler. Its mutex protects only its own maps,

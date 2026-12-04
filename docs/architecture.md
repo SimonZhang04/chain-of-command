@@ -147,6 +147,26 @@ New features fit in without changing the envelope:
 5. Bump `protocolVersion` only for **breaking** changes. Additive changes keep
    version 1.
 
+### Adding a new phase
+
+The state machine lives in `server/internal/room/phase.go`. To add a phase:
+
+1. Add a `Phase` constant, for example `PhaseRoleReveal Phase = "role_reveal"`.
+2. Add its edges to the `transitions` table. Only listed `from → to` pairs are
+   allowed. `CanTransition` and `TestTransitionTable` read the table, so
+   update the test's expected pairs as well.
+3. If the phase has its own state, add an enter hook to `enterHooks` that
+   initialises it (as `enterSeating` initialises `seating`), and add the
+   matching optional section to the snapshot.
+4. Change phase only by calling `r.transitionTo(phase)` from a command handler
+   on the room's goroutine. It validates the move, runs the enter hook, bumps
+   `version` and broadcasts. **Never assign `r.phase` directly.**
+   `TestPhaseAssignedOnlyInTransitionTo` fails the build if any other
+   function writes it.
+5. Decide which commands are valid in the new phase, and have every other
+   command reject it with `invalid_phase` (after `not_host` for host-only
+   commands, see PROTOCOL.md §5).
+
 ---
 
 ## 6. Seating model
@@ -428,10 +448,19 @@ A sample clamped to `0` will be dropped by the server's `(0, 20]` filter. With
 
 | Situation | Lobby | Seating (and later) |
 |---|---|---|
-| Non-host sends `leave_room` or disconnects | Removed from `players`, snapshot broadcast. | Stays in `players` and `seating.order` with `connected: false`, snapshot broadcast. |
-| Host sends `leave_room` or disconnects | Removed from `players`. Host passes to the earliest-joined remaining player, snapshot broadcast. | Room closed: everyone else receives `room_closed{reason:"host_left"}`. The host never changes once the game has started. |
-| Last player leaves | Room destroyed. | Room destroyed. |
+| Non-host sends `leave_room` or disconnects | Removed from `players`, snapshot broadcast. | Stays in `players` and `seating.order` with `connected: false`, snapshot broadcast. **Game paused.** |
+| Host sends `leave_room` or disconnects | Removed from `players`. Host passes to the earliest-joined remaining player, snapshot broadcast. | Same as a non-host: stays with `connected: false`, still host. **Game paused.** The host never changes once the game has started. |
+| Last (connected) player leaves | Room destroyed. | Room destroyed. |
 | Server shuts down | `room_closed{reason:"server_shutdown"}`, then sockets close. | Same. |
+
+**Paused game (temporary).** Once the game has started, the game is paused
+whenever any player is `connected: false`. Every device shows a waiting screen,
+derived from the snapshot (there is no `paused` field), and the server rejects
+all in-game commands with `invalid_phase` (`Room.paused()` in
+`server/internal/room`). This stands in for mid-game reconnect: when reconnect
+exists, a returning player clears the pause. Until then the pause is
+indefinite, and the room lives until no one is connected. New in-game commands
+must check `paused()` first.
 
 A disconnected player can't come back in M1. A player marked
 `connected: false` is not an expected detection reporter and can't receive
@@ -475,8 +504,9 @@ backgrounding during a game (penalties, exploits) is a Milestone 3 decision.
   (they keep their seat as `connected: false` after the game starts).
   `sessionToken` is reserved for this.
 - **No host migration once the game has started.** In the lobby the host passes
-  to the next player in join order. After `start_game`, the host leaving or
-  disconnecting closes the room for everyone.
+  to the next player in join order. After `start_game` the host never changes.
+- **Any disconnect pauses a started game, indefinitely (temporary).** There is
+  no mid-game reconnect yet, so a paused game can't resume (§9).
 - **No saved state for leavers.** A player who leaves or drops may join again
   only in the lobby, as a new player.
 - **No kicking**, no spectators, no rejoining after the game starts

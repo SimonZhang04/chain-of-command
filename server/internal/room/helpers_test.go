@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"go.uber.org/goleak"
 
@@ -56,7 +57,7 @@ func (c *fakeConn) take() []protocol.Message {
 	return msgs
 }
 
-var defaultTestConfig = Config{MinPlayers: 2, MaxPlayers: 10}
+var defaultTestConfig = Config{MinPlayers: 2, MaxPlayers: 10, DetectionWindow: 2 * time.Second}
 
 // newTestManager returns a Manager whose rooms are all destroyed when the
 // test ends, so goleak sees no actor goroutines.

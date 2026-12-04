@@ -253,19 +253,29 @@ Create a new room with the sender as host.
     with the new `hostPlayerId`/`isHost`. If nobody remains, the room is
     destroyed. Clients must read `isHost` from every `room_state`, since it can
     change in the lobby.
-  - Host in `seating` or later → the room closes. Every **other** player
-    receives `room_closed{reason:"host_left"}`, and the room is destroyed.
   - Nothing is saved for a player who leaves or disconnects. They may join
     again (lobby only) as a new player with a new `playerId`.
   - Non-host in `lobby` → removed from `players`, and the others receive
     `room_state`.
-  - Non-host in `seating` or later → marked `connected: false` and keeps
-    their seat. The others receive `room_state`.
-  - Last player → the room is destroyed.
+  - Any player in `seating` or later, **host included** → marked
+    `connected: false` and keeps their seat. The host never changes once the
+    game has started. The others receive `room_state`, and the game is
+    **paused** (below).
+  - Last player (lobby), or last **connected** player (after the game
+    starts) → the room is destroyed.
   - The leaver receives **nothing**. It returns to the title screen as soon as
     it sends the message, and MUST ignore any `room_state` that arrives
     afterwards.
 - A socket disconnecting has exactly the same effect as `leave_room`.
+- **Paused game (temporary, until mid-game reconnect exists).** The game is
+  paused whenever `phase` is not `lobby` and any player in `players` has
+  `connected: false`. There is no field for it: clients derive it from the
+  snapshot and show a waiting screen on every device. While paused, the server
+  rejects every in-game command (`start_detection`, `seating_ready`,
+  `ni_token`, `ranging_report`, `swap_seats`, `mirror_seating`, and any later
+  in-game command) with `invalid_phase`. Nobody can rejoin a started game
+  (`game_in_progress`), so in M1 the pause lasts until everyone leaves and
+  the room is destroyed.
 - **Errors:** `invalid_message`. Sending it while not in a room is a silent
   no-op, not `not_in_room`, because leaving is idempotent.
 
@@ -450,7 +460,7 @@ the triggering joiner gets `room_joined` instead. Players with
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `reason` | string | yes | `"host_left"` (host left after the game started) \| `"server_shutdown"`. Open enum. |
+| `reason` | string | yes | `"host_left"` (reserved; not currently sent) \| `"server_shutdown"`. Open enum. |
 
 After this message the recipient is no longer in any room. On `host_left` the
 socket stays open. On `server_shutdown` the server closes the socket next.
