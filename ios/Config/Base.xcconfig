@@ -1,0 +1,21 @@
+// Base.xcconfig
+// Shared build settings for every configuration of the ChainOfCommand project.
+// Debug.xcconfig / Release.xcconfig include this file, then optionally include
+// Local.xcconfig (gitignored) so contributors can override signing and bundle ID.
+
+// NOTE: "//" starts a comment in xcconfig files, so URLs must be written as
+// "ws:/$()/host" — the empty $() expansion splits the slashes.
+
+APP_BUNDLE_IDENTIFIER = com.chainofcommand.app
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Automatic
+
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+TARGETED_DEVICE_FAMILY = 1
+SDKROOT = iphoneos
+SWIFT_VERSION = 6.0
+SWIFT_EMIT_LOC_STRINGS = YES
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+ENABLE_MODULE_VERIFIER = NO
+CLANG_ENABLE_MODULES = YES
+ALWAYS_SEARCH_USER_PATHS = NO

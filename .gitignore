@@ -10,3 +10,15 @@ coverage.*
 
 # macOS
 .DS_Store
+
+# Xcode
+xcuserdata/
+DerivedData/
+ios/build/
+*.xcresult
+
+# Per-developer signing / bundle ID overrides (see ios/Config/Local.xcconfig.template)
+ios/Config/Local.xcconfig
+
+# Claude Code worktrees
+.claude/worktrees/

@@ -1,0 +1,386 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXContainerItemProxy section */
+		C0C000000000000000000301 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C0C000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C0C000000000000000000101;
+			remoteInfo = ChainOfCommand;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		C0C000000000000000000021 /* ChainOfCommand.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ChainOfCommand.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0C000000000000000000022 /* ChainOfCommandTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ChainOfCommandTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0C000000000000000000041 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		C0C000000000000000000042 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
+		C0C000000000000000000043 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
+		C0C000000000000000000044 /* Local.xcconfig.template */ = {isa = PBXFileReference; lastKnownFileType = text; path = Local.xcconfig.template; sourceTree = "<group>"; };
+		C0C000000000000000000045 /* ChainOfCommand-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "ChainOfCommand-Info.plist"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		C0C000000000000000000033 /* Exceptions for "ChainOfCommand" folder in "ChainOfCommand" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Features/Lobby/.gitkeep,
+				Features/Seating/.gitkeep,
+				Features/Title/.gitkeep,
+				Models/.gitkeep,
+				Networking/.gitkeep,
+				Ranging/.gitkeep,
+			);
+			target = C0C000000000000000000101 /* ChainOfCommand */;
+		};
+		C0C000000000000000000034 /* Exceptions for "ChainOfCommandTests" folder in "ChainOfCommandTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				App/.gitkeep,
+				Features/Lobby/.gitkeep,
+				Features/Seating/.gitkeep,
+				Features/Title/.gitkeep,
+				Models/.gitkeep,
+				Networking/.gitkeep,
+				Ranging/.gitkeep,
+			);
+			target = C0C000000000000000000201 /* ChainOfCommandTests */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		C0C000000000000000000031 /* ChainOfCommand */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				C0C000000000000000000033 /* Exceptions for "ChainOfCommand" folder in "ChainOfCommand" target */,
+			);
+			path = ChainOfCommand;
+			sourceTree = "<group>";
+		};
+		C0C000000000000000000032 /* ChainOfCommandTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				C0C000000000000000000034 /* Exceptions for "ChainOfCommandTests" folder in "ChainOfCommandTests" target */,
+			);
+			path = ChainOfCommandTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C0C000000000000000000112 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0C000000000000000000212 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C0C000000000000000000010 = {
+			isa = PBXGroup;
+			children = (
+				C0C000000000000000000031 /* ChainOfCommand */,
+				C0C000000000000000000032 /* ChainOfCommandTests */,
+				C0C000000000000000000040 /* Config */,
+				C0C000000000000000000020 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C0C000000000000000000020 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C0C000000000000000000021 /* ChainOfCommand.app */,
+				C0C000000000000000000022 /* ChainOfCommandTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C0C000000000000000000040 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				C0C000000000000000000041 /* Base.xcconfig */,
+				C0C000000000000000000042 /* Debug.xcconfig */,
+				C0C000000000000000000043 /* Release.xcconfig */,
+				C0C000000000000000000044 /* Local.xcconfig.template */,
+				C0C000000000000000000045 /* ChainOfCommand-Info.plist */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C0C000000000000000000101 /* ChainOfCommand */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0C000000000000000000501 /* Build configuration list for PBXNativeTarget "ChainOfCommand" */;
+			buildPhases = (
+				C0C000000000000000000111 /* Sources */,
+				C0C000000000000000000112 /* Frameworks */,
+				C0C000000000000000000113 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C0C000000000000000000031 /* ChainOfCommand */,
+			);
+			name = ChainOfCommand;
+			packageProductDependencies = (
+			);
+			productName = ChainOfCommand;
+			productReference = C0C000000000000000000021 /* ChainOfCommand.app */;
+			productType = "com.apple.product-type.application";
+		};
+		C0C000000000000000000201 /* ChainOfCommandTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0C000000000000000000502 /* Build configuration list for PBXNativeTarget "ChainOfCommandTests" */;
+			buildPhases = (
+				C0C000000000000000000211 /* Sources */,
+				C0C000000000000000000212 /* Frameworks */,
+				C0C000000000000000000213 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C0C000000000000000000302 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				C0C000000000000000000032 /* ChainOfCommandTests */,
+			);
+			name = ChainOfCommandTests;
+			packageProductDependencies = (
+			);
+			productName = ChainOfCommandTests;
+			productReference = C0C000000000000000000022 /* ChainOfCommandTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C0C000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					C0C000000000000000000101 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					C0C000000000000000000201 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = C0C000000000000000000101;
+					};
+				};
+			};
+			buildConfigurationList = C0C000000000000000000500 /* Build configuration list for PBXProject "ChainOfCommand" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = C0C000000000000000000010;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = C0C000000000000000000020 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C0C000000000000000000101 /* ChainOfCommand */,
+				C0C000000000000000000201 /* ChainOfCommandTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C0C000000000000000000113 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0C000000000000000000213 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C0C000000000000000000111 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0C000000000000000000211 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C0C000000000000000000302 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C0C000000000000000000101 /* ChainOfCommand */;
+			targetProxy = C0C000000000000000000301 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		C0C000000000000000000511 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C0C000000000000000000042 /* Debug.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		C0C000000000000000000512 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C0C000000000000000000043 /* Release.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		C0C000000000000000000521 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/ChainOfCommand-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Chain of Command";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIRequiresFullScreen = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_IDENTIFIER)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+			};
+			name = Debug;
+		};
+		C0C000000000000000000522 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/ChainOfCommand-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Chain of Command";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIRequiresFullScreen = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_IDENTIFIER)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+			};
+			name = Release;
+		};
+		C0C000000000000000000531 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_IDENTIFIER).tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ChainOfCommand.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ChainOfCommand";
+			};
+			name = Debug;
+		};
+		C0C000000000000000000532 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_IDENTIFIER).tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ChainOfCommand.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ChainOfCommand";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C0C000000000000000000500 /* Build configuration list for PBXProject "ChainOfCommand" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0C000000000000000000511 /* Debug */,
+				C0C000000000000000000512 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C0C000000000000000000501 /* Build configuration list for PBXNativeTarget "ChainOfCommand" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0C000000000000000000521 /* Debug */,
+				C0C000000000000000000522 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C0C000000000000000000502 /* Build configuration list for PBXNativeTarget "ChainOfCommandTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0C000000000000000000531 /* Debug */,
+				C0C000000000000000000532 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = C0C000000000000000000001 /* Project object */;
+}

@@ -1,0 +1,18 @@
+// Debug.xcconfig
+
+#include "Base.xcconfig"
+
+SERVER_URL = ws:/$()/localhost:8080/ws
+
+DEBUG_INFORMATION_FORMAT = dwarf
+ONLY_ACTIVE_ARCH = YES
+ENABLE_TESTABILITY = YES
+GCC_OPTIMIZATION_LEVEL = 0
+SWIFT_OPTIMIZATION_LEVEL = -Onone
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG $(inherited)
+GCC_PREPROCESSOR_DEFINITIONS = DEBUG=1 $(inherited)
+MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE
+
+// Optional, gitignored per-developer overrides (team, bundle ID, server URL).
+// See Local.xcconfig.template.
+#include? "Local.xcconfig"
