@@ -1,4 +1,5 @@
 #if DEBUG
+import ChainCore
 import SwiftUI
 
 /// Debug-only settings sheet, opened by long-pressing the title on ``RootView``.
@@ -7,7 +8,7 @@ struct DebugSettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var draftURL: String = ""
-    @State private var resolution = AppConfig.resolveServerURL()
+    @State private var resolution = AppConfig.resolveServerURL(isDebugBuild: AppBuild.isDebug)
     @State private var validationError: String?
 
     @AppStorage(AppConfig.useSimulatedRangingKey) private var useSimulatedRanging = false
@@ -87,7 +88,7 @@ struct DebugSettingsView: View {
     }
 
     private func refresh() {
-        resolution = AppConfig.resolveServerURL()
+        resolution = AppConfig.resolveServerURL(isDebugBuild: AppBuild.isDebug)
         draftURL = UserDefaults.standard.string(forKey: AppConfig.serverURLOverrideKey) ?? ""
     }
 }

@@ -22,3 +22,7 @@ ios/Config/Local.xcconfig
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# SwiftPM build output
+.build/
+.swiftpm/

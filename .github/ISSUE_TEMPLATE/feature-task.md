@@ -44,7 +44,7 @@ title: "Implement "
      No judgment words ("intuitive", "polished", "robust"). -->
 
 - [ ]
-- [ ] Run with: `xcodebuild test -scheme ChainOfCommand -destination 'platform=iOS Simulator,name=iPhone 15'` <!-- adjust; for server work: `go test ./...` -->
+- [ ] Run with: `swift test --package-path ios/ChainCore` <!-- adjust; for server work: `go test ./...` -->
 
 <!-- UWB / NearbyInteraction: all criteria here must be runnable in simulator or CI.
      Physical-device verification is tracked in a `needs-device` issue (currently #19): -->

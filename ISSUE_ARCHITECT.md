@@ -35,7 +35,7 @@ Issues should follow a consistent structure, with the following sections:
 
 5. **Acceptance Criteria**: A GitHub checklist (`- [ ]`) of conditions that must hold for the issue to be complete.
    - Every item must be **machine-verifiable**: a test, a benchmark number, a command with expected output, or an observable behavior reproducible with stated commands. No judgment words ("intuitive", "polished", "robust", "responsive") unless paired with an objective proxy.
-   - Include the exact verification commands where they exist, e.g. `xcodebuild test -scheme ChainOfCommand -destination 'platform=iOS Simulator,name=iPhone 15'`, `go test ./internal/seating/...`, `go run ./cmd/bots --room CODE --count 4`.
+   - Include the exact verification commands where they exist, e.g. `swift test --package-path ios/ChainCore`, `go test ./internal/seating/...`, `go run ./cmd/bots --room CODE --count 4`.
    - State the required margins numerically: "correct order in ≥ 99% of seeded trials", "`BenchmarkSolve10` < 20 ms per solve".
    - ACs double as the agent's Definition of Done and should be copy-pasteable into the PR description (see CODE_WRITER.md).
 
@@ -52,7 +52,8 @@ Agents work in parallel, often on the same machine, each in its own worktree (CO
 NearbyInteraction needs physical UWB-capable iPhones: the iOS Simulator has no UWB, CI has no devices, and some players' phones lack UWB or deny permission. Every issue touching ranging or position detection must state how it is verified *without* hardware:
 
 - Hardware-dependent code goes behind a protocol (e.g., `RangingService` in #15) so all logic is testable against fakes or a deterministic simulated backend (seeded RNG, time-scaled delays).
-- Acceptance criteria must be runnable in simulator or CI: pure-logic tests, fake-session conformance tests, deterministic simulated measurements. Anything that isn't belongs in the device issue, not here.
+- **iOS logic lives in the `ios/ChainCore` Swift package**, and its tests run on the Mac with `swift test --package-path ios/ChainCore`: no iOS Simulator and no app build. Issues put models, state, protocol handling and view-model logic there, with tests. The app target (`ios/ChainOfCommand/`) holds only SwiftUI views and thin adapters over iOS-only frameworks (e.g. `LiveNISession`), and has no test target. Its acceptance check is that it compiles. See `ios/README.md`.
+- Acceptance criteria must be runnable without hardware: pure-logic tests, fake-session conformance tests, deterministic simulated measurements. Anything that isn't belongs in the device issue, not here.
 - Physical-device verification is tracked in a separate issue labeled `needs-device` (the Milestone 1 sign-off is currently #19). Implementation issues say so in their checklist instead of requesting device runs — e.g. "Physical-device verification is tracked in #19."
 - An agent must never claim on-device behavior was verified when it could not run it. Mark hardware-dependent criteria as unverified and defer to the `needs-device` issue.
 - **Concurrent `NISession` limit — open question.** Apple publishes no limit, and old reports say 2–3 sessions per phone, while a full table needs up to 15. It's being measured in #28; see `docs/architecture.md` §7, "Concurrent session limit". Until #28 closes, any issue that touches ranging, detection timing, `windowMs`, or the detection protocol must:

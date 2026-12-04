@@ -6,15 +6,15 @@ import Foundation
 /// `sampleCount` is the number of samples the median was actually taken over.
 /// Zero is a valid sample (the simulated backend clamps to 0); the server applies
 /// its own `(0, 20]` m filter.
-enum MedianAggregator {
+public enum MedianAggregator {
     /// Returns `true` for samples the aggregator keeps.
-    static func isValid(_ sample: Double) -> Bool {
+    public static func isValid(_ sample: Double) -> Bool {
         sample.isFinite && sample >= 0
     }
 
     /// Median of the valid samples, or `nil` if there are none.
     /// For an even count, the mean of the two middle values.
-    static func median(of samples: [Double]) -> Double? {
+    public static func median(of samples: [Double]) -> Double? {
         let valid = samples.filter(isValid).sorted()
         guard !valid.isEmpty else { return nil }
         let mid = valid.count / 2
@@ -25,14 +25,14 @@ enum MedianAggregator {
     }
 
     /// A measurement for one peer, or `nil` if no sample is valid.
-    static func measurement(from samples: [Double]) -> PeerMeasurement? {
+    public static func measurement(from samples: [Double]) -> PeerMeasurement? {
         let valid = samples.filter(isValid)
         guard let median = median(of: valid) else { return nil }
         return PeerMeasurement(medianMeters: median, sampleCount: valid.count)
     }
 
     /// Per-peer measurements. Peers with no valid samples are omitted.
-    static func measurements(from samplesByPeer: [String: [Double]]) -> [String: PeerMeasurement] {
+    public static func measurements(from samplesByPeer: [String: [Double]]) -> [String: PeerMeasurement] {
         samplesByPeer.compactMapValues(measurement(from:))
     }
 }

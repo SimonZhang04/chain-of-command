@@ -1,7 +1,6 @@
 import Foundation
-import NearbyInteraction
 import Testing
-@testable import ChainOfCommand
+@testable import ChainCore
 
 /// Stand-in for `NISession`. Its token is `"token-<n>"` so tests can map a
 /// prepared peer back to its session.
@@ -55,6 +54,13 @@ final class FakeSessionFactory {
     func session(for peer: String, in tokens: [String: Data]) -> FakeNISession {
         sessions.first { $0.discoveryTokenData == tokens[peer] }!
     }
+
+    /// Tokens from the last `prepare`, set by tests so closures needn't capture a local.
+    var tokens: [String: Data] = [:]
+
+    func session(for peer: String) -> FakeNISession {
+        session(for: peer, in: tokens)
+    }
 }
 
 @MainActor
@@ -82,6 +88,7 @@ struct NearbyInteractionRangingServiceTests {
     func oneSessionPerPeer() async throws {
         let service = makeService()
         let tokens = try await service.prepare(peers: ["b", "c", "d", "a", "c"])
+        factory.tokens = tokens
 
         #expect(Set(tokens.keys) == ["b", "c", "d"], "Local player and duplicates excluded")
         #expect(factory.sessions.count == 3)
@@ -93,11 +100,12 @@ struct NearbyInteractionRangingServiceTests {
     func receiveTokenRunsRightSession() async throws {
         let service = makeService()
         let tokens = try await service.prepare(peers: ["b", "c"])
+        factory.tokens = tokens
 
         try service.receiveToken(peerToken("c"), from: "c")
 
-        let c = factory.session(for: "c", in: tokens)
-        let b = factory.session(for: "b", in: tokens)
+        let c = factory.session(for: "c")
+        let b = factory.session(for: "b")
         #expect(c.runTokens == [peerToken("c")])
         #expect(c.isRunning)
         #expect(b.runTokens.isEmpty)
@@ -108,17 +116,16 @@ struct NearbyInteractionRangingServiceTests {
 
     @Test("Samples aggregate per peer; only samples inside the window count")
     func aggregatesPerPeer() async throws {
-        var tokens: [String: Data] = [:]
         let service = makeService(onSleep: { [factory] _ in
-            for value: Float in [1.0, 1.2, 1.1] { factory.session(for: "b", in: tokens).emit(.distance(value)) }
-            for value: Float in [2.0, 2.4] { factory.session(for: "c", in: tokens).emit(.distance(value)) }
+            for value: Float in [1.0, 1.2, 1.1] { factory.session(for: "b").emit(.distance(value)) }
+            for value: Float in [2.0, 2.4] { factory.session(for: "c").emit(.distance(value)) }
         })
-        tokens = try await service.prepare(peers: ["b", "c", "d"])
+        factory.tokens = try await service.prepare(peers: ["b", "c", "d"])
         for peer in ["b", "c", "d"] { try service.receiveToken(peerToken(peer), from: peer) }
 
-        factory.session(for: "b", in: tokens).emit(.distance(99)) // before the window: ignored
+        factory.session(for: "b").emit(.distance(99)) // before the window: ignored
         let result = await service.measure(for: .seconds(2))
-        factory.session(for: "b", in: tokens).emit(.distance(99)) // after the window: ignored
+        factory.session(for: "b").emit(.distance(99)) // after the window: ignored
 
         #expect(result.supported)
         #expect(result.measurements["b"] == PeerMeasurement(medianMeters: Double(Float(1.1)), sampleCount: 3))
@@ -131,9 +138,10 @@ struct NearbyInteractionRangingServiceTests {
     func permissionDenied() async throws {
         let service = makeService()
         let tokens = try await service.prepare(peers: ["b", "c"])
+        factory.tokens = tokens
         try service.receiveToken(peerToken("b"), from: "b")
 
-        factory.session(for: "b", in: tokens).emit(.invalidated(.userDidNotAllow))
+        factory.session(for: "b").emit(.invalidated(.userDidNotAllow))
 
         #expect(service.permissionDenied)
         #expect(service.failure(for: "b") == .permissionDenied)
@@ -144,12 +152,11 @@ struct NearbyInteractionRangingServiceTests {
 
     @Test("Permission denied mid-window → supported:false")
     func permissionDeniedDuringWindow() async throws {
-        var tokens: [String: Data] = [:]
         let service = makeService(onSleep: { [factory] _ in
-            factory.session(for: "b", in: tokens).emit(.distance(1))
-            factory.session(for: "b", in: tokens).emit(.invalidated(.userDidNotAllow))
+            factory.session(for: "b").emit(.distance(1))
+            factory.session(for: "b").emit(.invalidated(.userDidNotAllow))
         })
-        tokens = try await service.prepare(peers: ["b"])
+        factory.tokens = try await service.prepare(peers: ["b"])
         try service.receiveToken(peerToken("b"), from: "b")
         #expect(await service.measure(for: .seconds(2)) == .unsupported)
     }
@@ -190,16 +197,15 @@ struct NearbyInteractionRangingServiceTests {
 
     @Test("Suspension end re-runs the configuration; peer removal keeps samples")
     func suspensionAndRemoval() async throws {
-        var tokens: [String: Data] = [:]
         let service = makeService(onSleep: { [factory] _ in
-            let b = factory.session(for: "b", in: tokens)
+            let b = factory.session(for: "b")
             b.emit(.distance(1.5))
             b.emit(.peerRemoved)
             b.emit(.distance(1.7)) // a straggler after removal still counts
         })
-        tokens = try await service.prepare(peers: ["b"])
+        factory.tokens = try await service.prepare(peers: ["b"])
         try service.receiveToken(peerToken("b"), from: "b")
-        let b = factory.session(for: "b", in: tokens)
+        let b = factory.session(for: "b")
 
         b.emit(.suspended)
         b.emit(.suspensionEnded)
@@ -211,15 +217,14 @@ struct NearbyInteractionRangingServiceTests {
 
     @Test("Session limit or run failure on one peer doesn't affect the others")
     func perPeerFailure() async throws {
-        var tokens: [String: Data] = [:]
         let service = makeService(onSleep: { [factory] _ in
-            factory.session(for: "b", in: tokens).emit(.distance(1))
+            factory.session(for: "b").emit(.distance(1))
         })
-        tokens = try await service.prepare(peers: ["b", "c", "d"])
+        factory.tokens = try await service.prepare(peers: ["b", "c", "d"])
         try service.receiveToken(peerToken("b"), from: "b")
         try service.receiveToken(peerToken("c"), from: "c")
-        factory.session(for: "c", in: tokens).emit(.invalidated(.activeSessionsLimitExceeded))
-        factory.session(for: "d", in: tokens).runError = NIDiscoveryTokenCodec.CodecError.undecodable
+        factory.session(for: "c").emit(.invalidated(.activeSessionsLimitExceeded))
+        factory.session(for: "d").runError = CocoaError(.coderReadCorrupt)
         #expect(throws: RangingError.self) { try service.receiveToken(Data([0]), from: "d") }
 
         #expect(service.failure(for: "c") == .sessionFailed("activeSessionsLimitExceeded"))
@@ -243,13 +248,12 @@ struct NearbyInteractionRangingServiceTests {
     func fullTableRunsConcurrently() async throws {
         let roster = (0..<16).map { "p\(String(format: "%02d", $0))" } // MAX_PLAYERS cap: 15 peers
         let peers = Array(roster.dropFirst())
-        var tokens: [String: Data] = [:]
         var runningDuringWindow: Set<String> = []
         let service = makeService(local: "p00", onSleep: { [factory] _ in
-            runningDuringWindow = Set(peers.filter { factory.session(for: $0, in: tokens).isRunning })
-            for peer in peers { factory.session(for: peer, in: tokens).emit(.distance(1)) }
+            runningDuringWindow = Set(peers.filter { factory.session(for: $0).isRunning })
+            for peer in peers { factory.session(for: peer).emit(.distance(1)) }
         })
-        tokens = try await service.prepare(peers: roster)
+        factory.tokens = try await service.prepare(peers: roster)
         for peer in peers { try service.receiveToken(peerToken(peer), from: peer) }
 
         let result = await service.measure(for: .seconds(2))
@@ -266,46 +270,5 @@ struct NearbyInteractionRangingServiceTests {
         _ = try await service.prepare(peers: ["b", "c", "d", "e", "f"])
         _ = await service.measure(for: .milliseconds(2500))
         #expect(durations == [.milliseconds(2500)])
-    }
-
-    @Test("NIError codes map to session failures")
-    func errorMapping() {
-        func nsError(_ code: NIError.Code) -> NSError {
-            NSError(domain: NIErrorDomain, code: code.rawValue)
-        }
-        #expect(NISessionFailure(error: nsError(.userDidNotAllow)) == .userDidNotAllow)
-        #expect(NISessionFailure(error: nsError(.activeSessionsLimitExceeded)) == .activeSessionsLimitExceeded)
-        if case .other = NISessionFailure(error: nsError(.resourceUsageTimeout)) {} else {
-            Issue.record("Other NIErrors map to .other")
-        }
-        if case .other = NISessionFailure(error: URLError(.timedOut)) {} else {
-            Issue.record("Non-NI errors map to .other")
-        }
-    }
-}
-
-@Suite("NIDiscoveryTokenCodec")
-struct NIDiscoveryTokenCodecTests {
-    /// Verified: the iOS 26.2 Simulator returns a real token even though
-    /// `supportsPreciseDistanceMeasurement` is false, so this round trip runs in
-    /// CI. The skip guards environments where no token is issued.
-    static func makeLiveToken() -> NIDiscoveryToken? {
-        NISession().discoveryToken
-    }
-
-    @Test("Round-trips a live NIDiscoveryToken",
-          .enabled(if: makeLiveToken() != nil, "Skipped: NIDiscoveryToken can't be created without UWB hardware (e.g. in the Simulator)"))
-    func roundTrip() throws {
-        let token = try #require(Self.makeLiveToken())
-        let data = try NIDiscoveryTokenCodec.encode(token)
-        #expect(try NIDiscoveryTokenCodec.decode(data) == token)
-    }
-
-    @Test("Rejects bytes that aren't an archived token")
-    func rejectsGarbage() {
-        #expect(throws: (any Error).self) { try NIDiscoveryTokenCodec.decode(Data("not a token".utf8)) }
-        #expect(throws: (any Error).self) {
-            try NIDiscoveryTokenCodec.decode(NSKeyedArchiver.archivedData(withRootObject: "a string", requiringSecureCoding: true))
-        }
     }
 }

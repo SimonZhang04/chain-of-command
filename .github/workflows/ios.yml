@@ -19,47 +19,39 @@ concurrency:
 
 jobs:
   test:
-    name: Build & unit test
+    name: ChainCore tests (swift test)
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Show toolchain
+        run: xcodebuild -version && swift --version
 
-      - name: Pick an available iPhone simulator
-        id: sim
-        run: |
-          UDID=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          data = json.load(sys.stdin)["devices"]
-          ios = sorted((r for r in data if "iOS" in r), reverse=True)
-          for runtime in ios:
-              for d in data[runtime]:
-                  if d["name"].startswith("iPhone"):
-                      print(d["udid"]); sys.exit(0)
-          sys.exit("No available iPhone simulator found")
-          ')
-          echo "Using simulator $UDID"
-          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-
+      # All app logic lives in the ChainCore package, which also builds for
+      # macOS, so its tests run natively: no Simulator, no app build.
       - name: Test
+        run: swift test --package-path ios/ChainCore
+
+  build-app:
+    name: Build app (compile only)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # Catches compile errors in the iOS-only layer (SwiftUI views,
+      # NearbyInteraction glue) and package linking. Compiles against the
+      # generic Simulator SDK, so nothing is booted or run.
+      - name: Build Debug and Release
         working-directory: ios
         run: |
           set -o pipefail
-          xcodebuild test \
-            -project ChainOfCommand.xcodeproj \
-            -scheme ChainOfCommand \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -resultBundlePath TestResults.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
-
-      - name: Upload test results
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: TestResults
-          path: ios/TestResults.xcresult
+          for configuration in Debug Release; do
+            xcodebuild build \
+              -project ChainOfCommand.xcodeproj \
+              -scheme ChainOfCommand \
+              -configuration "$configuration" \
+              -destination 'generic/platform=iOS Simulator' \
+              CODE_SIGNING_ALLOWED=NO
+          done

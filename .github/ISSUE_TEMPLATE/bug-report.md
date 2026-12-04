@@ -36,4 +36,4 @@ title: "Fix "
 ## Acceptance Criteria
 
 - [ ] A regression test **fails on current `main`** and passes after the fix.
-- [ ] The existing suite still passes: `xcodebuild test -scheme ChainOfCommand -destination 'platform=iOS Simulator,name=iPhone 15'` and/or `go test ./...` <!-- adjust to the area -->
+- [ ] The existing suite still passes: `swift test --package-path ios/ChainCore` and/or `go test ./...` <!-- adjust to the area -->

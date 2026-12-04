@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ChainOfCommand
+@testable import ChainCore
 
 @MainActor
 @Suite("SimulatedRangingService")

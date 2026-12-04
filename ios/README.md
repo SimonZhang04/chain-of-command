@@ -3,38 +3,70 @@
 Native Swift/SwiftUI app. iOS 17+, iPhone only, portrait, Swift 6 language mode.
 Ultra Wideband (NearbyInteraction) features need a physical U1/U2-equipped iPhone.
 
-## Opening the project
+## Layout: logic in `ChainCore`, UI in the app
 
-Open `ios/ChainOfCommand.xcodeproj` in **Xcode 16 or newer**.
-
-The app (`ChainOfCommand/`) and tests (`ChainOfCommandTests/`) are **synchronized folders**:
-any file you add, move or delete on disk is picked up automatically, so you never
-need to edit `project.pbxproj` to add a Swift file. Put new code in the matching
-skeleton folder:
+The code is split so that **tests never need the Simulator or an app build**:
 
 ```
-ChainOfCommand/
-  App/            app entry point, root view
-  Features/Title/ Features/Lobby/ Features/Seating/
-  Networking/     server connection
-  Ranging/        NearbyInteraction / UWB
-  Models/         game state & protocol types
-  Shared/         config, utilities, shared UI
+ios/
+  ChainCore/                 Swift package: all platform-neutral logic, plus its tests
+    Sources/ChainCore/
+      Config/                server URL resolution (AppConfig)
+      Models/Protocol/       wire protocol types
+      Networking/            server connection
+      Ranging/               ranging logic, simulated backend, NISessionProtocol
+    Tests/ChainCoreTests/    Swift Testing tests, mirroring Sources/
+  ChainOfCommand/            the iOS app: a thin layer of views and iOS-only glue
+    App/                     entry point, root view
+    Features/Title/ Features/Lobby/ Features/Seating/
+    Ranging/                 NearbyInteraction adapter (LiveNISession) and service factory
+    Shared/                  AppBuild, Debug Settings sheet
+  Config/                    xcconfigs and Info.plist
 ```
 
-`ChainOfCommandTests/` mirrors this layout. Empty folders hold a `.gitkeep`, which is
-excluded from the targets in the project file (otherwise Xcode would copy them all
-into the bundle and fail with "Multiple commands produce …/.gitkeep"). Leave or
-delete them once a folder has real files; either way works. **Don't add another
-`.gitkeep`**: put a real file in a new folder instead.
+**Where new code goes:** anything that doesn't need UIKit, SwiftUI or
+NearbyInteraction (models, state machines, view models' logic, protocol
+handling, maths) goes in `ChainCore`, with its tests. The app only holds views
+and thin adapters over iOS-only frameworks. Keep those adapters too simple to
+need tests, because the app target has no test target.
 
-Tests use Swift Testing (`import Testing`, `@Test`, `#expect`). Run them with ⌘U, or:
+`ChainCore` builds for macOS as well as iOS, which is what lets its tests run
+natively. Anything the app uses must be `public`.
+
+## Running tests
+
+Tests use Swift Testing (`import Testing`, `@Test`, `#expect`) and run on the Mac
+in seconds:
+
+```sh
+swift test --package-path ios/ChainCore
+```
+
+In Xcode, open `ios/ChainCore/Package.swift` (or select the `ChainCore` scheme
+with a "My Mac" destination) and press ⌘U.
+
+To check that the app itself still compiles (no Simulator is booted):
 
 ```sh
 cd ios
-xcodebuild test -project ChainOfCommand.xcodeproj -scheme ChainOfCommand \
-  -destination 'platform=iOS Simulator,name=iPhone 16 Pro' CODE_SIGNING_ALLOWED=NO
+xcodebuild build -project ChainOfCommand.xcodeproj -scheme ChainOfCommand \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 ```
+
+CI (`.github/workflows/ios.yml`) runs both.
+
+## Opening the project
+
+Open `ios/ChainOfCommand.xcodeproj` in **Xcode 16 or newer**. It references the
+`ChainCore` package locally, so edits to the package show up immediately.
+
+The app folder (`ChainOfCommand/`) is a **synchronized folder**: any file you add,
+move or delete on disk is picked up automatically, so you never need to edit
+`project.pbxproj` to add a Swift file. Empty feature folders hold a `.gitkeep`,
+which the project file excludes from the target (otherwise Xcode would copy them
+all into the bundle and fail with "Multiple commands produce …/.gitkeep"). Leave
+or delete them once a folder has real files. **Don't add another `.gitkeep`**:
+put a real file in a new folder instead.
 
 ## Signing & running on a device (`Local.xcconfig`)
 

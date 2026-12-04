@@ -1,23 +1,12 @@
+import ChainCore
 import Foundation
 import NearbyInteraction
 
-/// What one peer session reports back, distilled from `NISessionDelegate`.
-enum NISessionEvent: Equatable, Sendable {
-    /// `NINearbyObject.distance` from `session(_:didUpdate:)`.
-    case distance(Float)
-    /// `session(_:didRemove:reason:)`. The peer went away or timed out.
-    case peerRemoved
-    case suspended
-    case suspensionEnded
-    /// `session(_:didInvalidateWith:)`. The session (and its token) is dead.
-    case invalidated(NISessionFailure)
-}
+// iOS-only NearbyInteraction glue. Everything here is a thin adapter over
+// Apple's API; the logic it feeds (NearbyInteractionRangingService) lives in
+// ChainCore, where it's tested against a fake NISessionProtocol.
 
-enum NISessionFailure: Equatable, Sendable {
-    case userDidNotAllow
-    case activeSessionsLimitExceeded
-    case other(String)
-
+extension NISessionFailure {
     init(error: any Error) {
         switch (error as? NIError)?.code {
         case .userDidNotAllow?: self = .userDidNotAllow
@@ -25,22 +14,6 @@ enum NISessionFailure: Equatable, Sendable {
         default: self = .other(String(describing: error))
         }
     }
-}
-
-/// The slice of `NISession` the ranging service uses, so its logic can be
-/// unit-tested with fakes. Tokens cross this boundary as serialized `Data`,
-/// because tests can't construct an `NIDiscoveryToken`.
-@MainActor
-protocol NISessionProtocol: AnyObject {
-    /// This session's discovery token, serialized with ``NIDiscoveryTokenCodec``.
-    var discoveryTokenData: Data? { get }
-    var eventHandler: (@MainActor (NISessionEvent) -> Void)? { get set }
-    /// Runs (or resumes) ranging with the peer whose serialized token is given.
-    func run(peerTokenData: Data) throws
-    /// Pauses ranging. The session and its token stay valid; `run` resumes.
-    func pause()
-    /// Ends the session permanently.
-    func invalidate()
 }
 
 /// Serializes `NIDiscoveryToken`s for the server relay (architecture §7).
@@ -117,5 +90,31 @@ extension LiveNISession: @preconcurrency NISessionDelegate {
 
     func session(_ session: NISession, didInvalidateWith error: any Error) {
         eventHandler?(.invalidated(NISessionFailure(error: error)))
+    }
+}
+
+extension RangingServiceFactory {
+    /// The ranging backend for this run: simulated in the Simulator or with the
+    /// Debug toggle on, NearbyInteraction otherwise (see `backend(...)`).
+    @MainActor
+    static func make(localPlayerID: String, defaults: UserDefaults = .standard) -> any RangingService {
+        switch backend(defaults: defaults, isSimulator: isSimulator, isDebugBuild: AppBuild.isDebug) {
+        case .simulated:
+            SimulatedRangingService(localPlayerID: localPlayerID)
+        case .nearbyInteraction:
+            NearbyInteractionRangingService(
+                localPlayerID: localPlayerID,
+                isSupported: NISession.deviceCapabilities.supportsPreciseDistanceMeasurement,
+                makeSession: { LiveNISession() }
+            )
+        }
+    }
+
+    private static var isSimulator: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        false
+        #endif
     }
 }

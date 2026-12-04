@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import ChainOfCommand
+@testable import ChainCore
 
 @Suite("MedianAggregator")
 struct MedianAggregatorTests {
