@@ -19,11 +19,11 @@ Enter a room code to join the game
 Show list of players
 Position Detection
 Goes this screen after the host joined the game
-Host has control of the seating, other players see the same seats as the host but can’t change them. The host’s seat is the fixed reference point: every other position is shown relative to the host
+Host has control of the seating, other players see the same seats as the host but can’t change them. Seats are stable slots around the table; no player, including the host, is a special reference point
 Screen shows a circle, with dots representing the players labelled by their username
 Using UWB, detect player’s positions to place them in the circle appropriately. Detection is started by the host with a “Detect seats” button (no automatic start or timer); the host sees how many players have the seating screen open. Player positions are “Snapped” into the position of a circle
 The same host button re-detects player’s positioning
-Give each player the ability to spin/rotate the circle on their own phone (local only, not synced). Updates to the seating from the host keep each player’s rotation and slot the new positions in relative to the host
+Give each player the ability to spin/rotate the circle on their own phone (local only, not synced). Rotation is relative to the seat slots, not to any player: updates and swaps keep each player’s rotation, and only players who changed seats move on screen
 Give the host the ability to manually drag players into the correct position
 Milestone 2
 Additional Screens:

@@ -132,11 +132,10 @@ func placeSeats(rng *rand.Rand, curve func(float64) point, n int) []point {
 }
 
 // trial is one generated table: the true order, the shuffled players input,
-// the anchor and noisy directed reports.
+// and noisy directed reports.
 type trial struct {
 	truth   []string
 	players []string
-	anchor  string
 	reports Reports
 }
 
@@ -159,7 +158,7 @@ func makeTrial(rng *rand.Rand, sh shape, n int, sigma float64) trial {
 	}
 	players := append([]string(nil), truth...)
 	rng.Shuffle(n, func(i, j int) { players[i], players[j] = players[j], players[i] })
-	return trial{truth: truth, players: players, anchor: truth[rng.IntN(n)], reports: reports}
+	return trial{truth: truth, players: players, reports: reports}
 }
 
 // runAccuracy solves trials random tables per shape at size n and fails if
@@ -174,12 +173,9 @@ func runAccuracy(t *testing.T, n, trials int, minRate float64) {
 			correct := 0
 			for range trials {
 				tr := makeTrial(rng, sh, n, sigma)
-				res, err := Solve(tr.players, tr.anchor, tr.reports, nil)
+				res, err := Solve(tr.players, tr.reports, nil)
 				if err != nil {
 					t.Fatalf("Solve: %v", err)
-				}
-				if res.Order[0] != tr.anchor {
-					t.Fatalf("Order[0] = %q, want anchor %q", res.Order[0], tr.anchor)
 				}
 				if EquivalentCycles(res.Order, tr.truth) {
 					correct++
