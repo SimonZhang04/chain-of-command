@@ -61,6 +61,15 @@ NearbyInteraction needs physical UWB-capable iPhones: the iOS Simulator has no U
   - not design around a particular limit;
   - not add the batching follow-ups (a "begin sampling" broadcast, slot-scaled windows, a frozen participant list) unless #28 has decided they're needed.
 
+## Temporary Behaviour: Paused Games
+
+Until mid-game reconnect exists, **any player (host included) leaving or disconnecting after the game starts pauses the game indefinitely**. The player stays in `players` with `connected: false`, the host never changes, and the room stays open until nobody is connected. "Paused" has no protocol field. It means `phase != lobby` and some player has `connected: false` (`protocol/PROTOCOL.md` §7.3, `docs/architecture.md` §9). Any issue that adds an in-game command, screen or phase must:
+  - on the server, reject the command with `invalid_phase` while `Room.paused()` is true, and test that;
+  - on iOS, show the waiting screen while paused and disable in-game actions; derive this from each `room_state`;
+  - not design around players being removed mid-game or the room closing when the host leaves.
+
+When mid-game reconnect is implemented, it replaces this section.
+
 ## Bug Issues
 
 The template above is task-shaped. Bug reports use this structure instead (mirrored by the `Bug report` issue template; keep the References, Owns, and coordination conventions where they apply):

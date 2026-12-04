@@ -428,7 +428,7 @@ func TestConcurrentJoinsIntoLastSlot(t *testing.T) {
 func TestRoomCommandsNotYetImplemented(t *testing.T) {
 	m := newTestManager(t, defaultTestConfig)
 	_, conns := setupRoom(t, m, "Alice", "Bob")
-	send(m, conns[0], "r", protocol.StartGame{})
+	send(m, conns[0], "r", protocol.SeatingReady{})
 	expectError(t, conns[0], protocol.CodeInvalidPhase, "r")
 	expectNothing(t, conns[1])
 }
