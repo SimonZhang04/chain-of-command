@@ -115,6 +115,7 @@ only on `order`.
 | `windowMs` | int | yes | Sampling window clients MUST use for the attempt. |
 | `missingPairs` | int | no | Present only when `status == "complete"`: the number of unordered player pairs with no measurement in either direction. |
 | `failureReason` | string | no | Present only when `status == "failed"`: `"insufficient_data"` \| `"solver_error"`. Open enum. |
+| `reports` | `[DetectionReport]` | no | Present only when `status` is `"complete"` or `"failed"`: the `ranging_report` each player sent for attempt `attemptId`, sorted by `playerId`. Players who didn't report are absent. Diagnostic only (the debug screen's pair distances); clients MUST NOT depend on it for game logic. |
 
 Status meanings:
 
@@ -127,7 +128,15 @@ Status meanings:
 - `failed`: attempt `attemptId` finished without a usable result. `order` is
   unchanged.
 
-Starting a new attempt clears `missingPairs` and `failureReason`.
+Starting a new attempt clears `missingPairs`, `failureReason` and `reports`.
+
+### 4.4.1 `DetectionReport`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `playerId` | string | yes | The reporter. |
+| `supported` | bool | yes | As sent in its `ranging_report`. |
+| `measurements` | `[Measurement]` | yes | The measurements the server accepted (§7.8 validation), sorted by `peerId`. `[]` when `supported` is `false`. |
 
 ### 4.5 `Measurement`
 

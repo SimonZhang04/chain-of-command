@@ -11,6 +11,10 @@ struct SeatingView: View {
     @State private var viewModel: SeatingViewModel
     /// Optional so previews without one still render.
     @Environment(DetectionCoordinator.self) private var detection: DetectionCoordinator?
+    #if DEBUG
+    @Environment(GameSession.self) private var session: GameSession?
+    @State private var isShowingLogs = false
+    #endif
 
     init(session: GameSession) {
         _viewModel = State(initialValue: SeatingViewModel(session: session))
@@ -41,6 +45,9 @@ struct SeatingView: View {
         .padding()
         .onAppear { viewModel.placeInitialRotationIfNeeded() }
         .task { await detection?.seatingScreenAppeared() }
+        #if DEBUG
+        .sheet(isPresented: $isShowingLogs) { DebugLogView(room: { session?.room }) }
+        #endif
     }
 
     private var header: some View {
@@ -52,6 +59,12 @@ struct SeatingView: View {
                 .accessibilityLabel("Room code \(viewModel.code.map(String.init).joined(separator: " "))")
             Text("·").foregroundStyle(.secondary).accessibilityHidden(true)
             Text(viewModel.playerCountText).foregroundStyle(.secondary)
+            #if DEBUG
+            Button("Debug logs", systemImage: "ladybug") { isShowingLogs = true }
+                .labelStyle(.iconOnly)
+                .accessibilityIdentifier("seating.debugLogs")
+                .padding(.leading, 4)
+            #endif
             LeaveRoomButton().padding(.leading, 8)
         }
     }

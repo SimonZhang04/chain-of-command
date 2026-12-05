@@ -51,7 +51,46 @@
           "status": "complete",
           "attemptId": 2,
           "windowMs": 4000,
-          "missingPairs": 3
+          "missingPairs": 3,
+          "reports": [
+            {
+              "playerId": "3f2b8c1e-9a4d-4e7b-8c21-5d6f7a8b9c0d",
+              "supported": true,
+              "measurements": [
+                {
+                  "peerId": "7a1c2d3e-4f50-4a6b-9c7d-8e9f0a1b2c3d",
+                  "distanceMeters": 1.42,
+                  "sampleCount": 18
+                },
+                {
+                  "peerId": "b4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70",
+                  "distanceMeters": 0.95,
+                  "sampleCount": 17
+                }
+              ]
+            },
+            {
+              "playerId": "7a1c2d3e-4f50-4a6b-9c7d-8e9f0a1b2c3d",
+              "supported": true,
+              "measurements": [
+                {
+                  "peerId": "3f2b8c1e-9a4d-4e7b-8c21-5d6f7a8b9c0d",
+                  "distanceMeters": 1.38,
+                  "sampleCount": 19
+                },
+                {
+                  "peerId": "b4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70",
+                  "distanceMeters": 1.1,
+                  "sampleCount": 16
+                }
+              ]
+            },
+            {
+              "playerId": "b4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70",
+              "supported": false,
+              "measurements": []
+            }
+          ]
         }
       }
     }

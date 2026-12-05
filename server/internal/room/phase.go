@@ -89,6 +89,14 @@ func (s *seatingState) snapshot() *protocol.SeatingState {
 	if d.MissingPairs != nil {
 		d.MissingPairs = new(*d.MissingPairs)
 	}
+	if d.Reports != nil {
+		reports := make([]protocol.DetectionReport, len(d.Reports))
+		for i, rep := range d.Reports {
+			rep.Measurements = append([]protocol.Measurement{}, rep.Measurements...)
+			reports[i] = rep
+		}
+		d.Reports = reports
+	}
 	return &protocol.SeatingState{
 		Order:          append([]string{}, s.order...),
 		ReadyPlayerIDs: append([]string{}, s.readyPlayerIDs...),
