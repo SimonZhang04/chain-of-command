@@ -402,6 +402,16 @@ batching is unnecessary and none of the above are needed.
 - An attempt ends **early** once every expected reporter has reported, or on
   `DETECTION_TIMEOUT_MS`. It then becomes `complete` (new `order`, plus
   `missingPairs`) or `failed` (`failureReason`, `order` unchanged).
+- **Drops during an attempt** (PROTOCOL.md §8): a player who leaves or drops
+  is removed from the expected reporters right away, which may complete the
+  attempt. The game is then paused (§9), so the server rejects further
+  tokens and reports until everyone is back, and the attempt finishes on its
+  timeout with what it has. A player who resumes mid-attempt may report
+  again, but doesn't rejoin the expected set.
+- The attempt logic lives in `server/internal/room/detection.go`, separate from
+  seating, so Milestone 2's swap phase can reuse it. Its timeout fires into
+  the room actor through the same injectable timer as the reconnect grace
+  period.
 - Each attempt has a fresh `attemptId`. Any token or report tagged with an
   older attempt is rejected with `stale_attempt`, so slow phones can't mix data
   from different attempts.

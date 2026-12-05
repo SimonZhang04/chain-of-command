@@ -70,7 +70,8 @@ A **dropped socket is not a leave** (`protocol/PROTOCOL.md` §7.3, §7.11, `docs
 - **Deliberate `leave_room`:** immediate and can't be resumed.
 
 **Paused** means `phase != lobby` and some player has `connected: false`. There's no protocol field for it. A started game is paused until every dropped player resumes. Any issue that adds an in-game command, screen or phase must:
-  - on the server, reject the command with `invalid_phase` while `Room.paused()` is true, and test that;
+  - on the server, reject the command with `invalid_phase` while `Room.paused()` is true, and test that. The pause check comes **first**, before `not_host` and any command-specific errors (PROTOCOL.md §5, "Check order");
+  - if the feature tracks who is expected to respond (like detection's expected reporters), remove a player who leaves or drops from that set at once, so a drop can't stall it. Remember that while paused, their and everyone else's in-game messages are rejected (see PROTOCOL.md §8 for detection);
   - on iOS, show the waiting screen while paused and disable in-game actions, derived from each `room_state`;
   - not design around players being removed mid-game, the room closing when the host leaves, or a disconnect being permanent;
   - include a test for a dropped player resuming mid-way, if the feature keeps per-player state.

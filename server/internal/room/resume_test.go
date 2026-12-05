@@ -153,12 +153,10 @@ func TestInGameDropPausesAndResumeUnpauses(t *testing.T) {
 	expectState(t, alice)
 	expectState(t, carol)
 
-	// Not paused any more: the in-game command now reaches the command
-	// handler (whose seating commands land in #8/#9) instead of the pause.
+	// Not paused any more: the host's Detect seats now starts an attempt.
 	send(m, alice, "p2", protocol.StartDetection{})
-	msg := only(t, alice)
-	if e, ok := msg.Payload.(protocol.Error); !ok || e.Message == pausedMessage {
-		t.Errorf("after resume got %+v, want a non-pause response", msg.Payload)
+	if s := expectState(t, alice); s.Seating.Detection.Status != protocol.DetectionDetecting {
+		t.Errorf("after resume, start_detection gave detection %+v, want detecting", s.Seating.Detection)
 	}
 }
 

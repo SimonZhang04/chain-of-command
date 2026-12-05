@@ -21,6 +21,9 @@ type Config struct {
 	MaxPlayers int
 	// DetectionWindow is sent to clients as seating.detection.windowMs.
 	DetectionWindow time.Duration
+	// DetectionTimeout is the hard deadline for a detection attempt,
+	// measured from its start (§8). Zero means DefaultDetectionTimeout.
+	DetectionTimeout time.Duration
 	// ReconnectGrace is how long a player whose socket dropped keeps their
 	// lobby seat, and how long a room with nobody connected survives
 	// (PROTOCOL.md §7.3). Zero means DefaultReconnectGrace.
@@ -29,6 +32,9 @@ type Config struct {
 
 // DefaultReconnectGrace is used when Config.ReconnectGrace is zero.
 const DefaultReconnectGrace = 2 * time.Minute
+
+// DefaultDetectionTimeout is used when Config.DetectionTimeout is zero.
+const DefaultDetectionTimeout = 5 * time.Second
 
 // afterFunc runs f once after d unless the returned stop function is called
 // first. f runs on its own goroutine, so it must hand work to a room actor
@@ -65,6 +71,9 @@ func NewManager(cfg Config, logger *slog.Logger) *Manager {
 	}
 	if cfg.ReconnectGrace <= 0 {
 		cfg.ReconnectGrace = DefaultReconnectGrace
+	}
+	if cfg.DetectionTimeout <= 0 {
+		cfg.DetectionTimeout = DefaultDetectionTimeout
 	}
 	return &Manager{
 		cfg:       cfg,

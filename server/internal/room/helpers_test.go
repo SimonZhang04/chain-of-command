@@ -85,14 +85,15 @@ type fakeClock struct {
 }
 
 type fakeTimer struct {
+	d             time.Duration
 	f             func()
 	stopped, done bool
 }
 
-func (c *fakeClock) afterFunc(_ time.Duration, f func()) func() bool {
+func (c *fakeClock) afterFunc(d time.Duration, f func()) func() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	t := &fakeTimer{f: f}
+	t := &fakeTimer{d: d, f: f}
 	c.timers = append(c.timers, t)
 	return func() bool {
 		c.mu.Lock()
@@ -107,11 +108,14 @@ func (c *fakeClock) afterFunc(_ time.Duration, f func()) func() bool {
 
 // fireAll runs every pending timer (as if the grace period elapsed) and
 // returns how many fired.
-func (c *fakeClock) fireAll() int {
+func (c *fakeClock) fireAll() int { return c.fire(0) }
+
+// fire runs pending timers with duration d (every pending timer if d is 0).
+func (c *fakeClock) fire(d time.Duration) int {
 	c.mu.Lock()
 	var due []*fakeTimer
 	for _, t := range c.timers {
-		if !t.stopped && !t.done {
+		if !t.stopped && !t.done && (d == 0 || t.d == d) {
 			t.done = true
 			due = append(due, t)
 		}
@@ -123,12 +127,13 @@ func (c *fakeClock) fireAll() int {
 	return len(due)
 }
 
-func (c *fakeClock) pending() int {
+// pending counts unfired, unstopped timers with duration d (all if d is 0).
+func (c *fakeClock) pending(d time.Duration) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	n := 0
 	for _, t := range c.timers {
-		if !t.stopped && !t.done {
+		if !t.stopped && !t.done && (d == 0 || t.d == d) {
 			n++
 		}
 	}
@@ -145,9 +150,26 @@ func expireGrace(t *testing.T, m *Manager) int {
 	return c.(*fakeClock).fireAll()
 }
 
+// timeoutDetection fires m's pending detection timeouts (not grace timers).
+func timeoutDetection(t *testing.T, m *Manager) int {
+	t.Helper()
+	c, ok := testClocks.Load(m)
+	if !ok {
+		t.Fatal("manager has no fake clock (use newTestManager)")
+	}
+	return c.(*fakeClock).fire(m.cfg.DetectionTimeout)
+}
+
+// pendingGrace counts m's pending reconnect-grace timers.
 func pendingGrace(m *Manager) int {
 	c, _ := testClocks.Load(m)
-	return c.(*fakeClock).pending()
+	return c.(*fakeClock).pending(m.cfg.ReconnectGrace)
+}
+
+// pendingDetection counts m's pending detection timeouts.
+func pendingDetection(m *Manager) int {
+	c, _ := testClocks.Load(m)
+	return c.(*fakeClock).pending(m.cfg.DetectionTimeout)
 }
 
 func resumeReq(token string) protocol.ResumeSession {
