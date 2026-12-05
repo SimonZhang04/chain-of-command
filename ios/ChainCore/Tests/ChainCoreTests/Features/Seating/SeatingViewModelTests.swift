@@ -97,6 +97,56 @@ struct SeatingViewModelTests {
         #expect(vm.seats.first { $0.isYou }?.slot == 4)
     }
 
+    // MARK: Detect seats (#17)
+
+    @Test("Detect seats: host only, titled by attempt, enabled when not everyone is ready")
+    func detectButton() {
+        let host = SeatingViewModel(session: session(players: Self.players(4), ready: ["p0"], me: "p0"))
+        #expect(host.detectButtonTitle == "Detect seats")
+        #expect(host.canDetectSeats) // only 1/4 ready, still allowed
+        #expect(host.readyCountText == "1/4 players ready")
+
+        let guest = SeatingViewModel(session: session(players: Self.players(4), me: "p1"))
+        #expect(!guest.canDetectSeats)
+
+        let after = SeatingViewModel(session: session(
+            players: Self.players(4), detection: .init(status: .complete, attemptId: 1, windowMs: 2000, missingPairs: 0), me: "p0"))
+        #expect(after.detectButtonTitle == "Re-detect")
+        #expect(after.canDetectSeats)
+    }
+
+    @Test("Detect seats is disabled while detecting and while the request is in flight")
+    func detectButtonDisabled() async {
+        let detecting = SeatingViewModel(session: session(
+            players: Self.players(3), detection: .init(status: .detecting, attemptId: 1, windowMs: 2000), me: "p0"))
+        #expect(!detecting.canDetectSeats)
+
+        let s = session(players: Self.players(3), me: "p0")
+        let vm = SeatingViewModel(session: s)
+        await vm.detectSeats()
+        #expect(s.pendingRequest == .startDetection)
+        #expect(!vm.canDetectSeats)
+
+        // The server starts attempt 1: the request is done; the button stays
+        // off until the attempt ends.
+        var room = s.room!
+        room.version = 2
+        room.seating!.detection = .init(status: .detecting, attemptId: 1, windowMs: 2000)
+        s.handle(.roomState(room))
+        #expect(s.pendingRequest == nil)
+        #expect(!vm.canDetectSeats)
+        room.version = 3
+        room.seating!.detection = .init(status: .complete, attemptId: 1, windowMs: 2000, missingPairs: 0)
+        s.handle(.roomState(room))
+        #expect(vm.canDetectSeats)
+    }
+
+    @Test("Detect seats is disabled while the game is paused")
+    func detectButtonPaused() {
+        let vm = SeatingViewModel(session: session(players: Self.players(3, disconnected: [2]), me: "p0"))
+        #expect(!vm.canDetectSeats)
+    }
+
     @Test("Header shows the code and player count")
     func header() {
         let vm = SeatingViewModel(session: session(players: Self.players(6), me: "p1"))

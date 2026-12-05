@@ -8,7 +8,18 @@ import Observation
 public final class GameSession {
     /// Requests that show a loading state until the server responds.
     public enum RequestKind: Hashable, Sendable {
-        case createRoom, joinRoom, startGame
+        case createRoom, joinRoom, startGame, startDetection
+    }
+
+    /// How the room changed, for `roomChangeHandler`.
+    public enum RoomChange: Equatable, Sendable {
+        /// `room_joined`: a create/join, or a successful `resume_session`.
+        /// Anything tied to the old socket (e.g. relayed tokens) is gone.
+        case joined
+        /// A newer `room_state` snapshot.
+        case updated
+        /// The session left the room, or the room closed.
+        case cleared
     }
 
     public enum ConnectionStatus: Equatable, Sendable {
@@ -41,6 +52,8 @@ public final class GameSession {
 
     /// Receives `ni_token` messages (the detection coordinator, #17).
     @ObservationIgnored public var niTokenHandler: (@MainActor (ServerMessage.ServerNIToken) -> Void)?
+    /// Called after every change to `room` (the detection coordinator, #17).
+    @ObservationIgnored public var roomChangeHandler: (@MainActor (RoomChange) -> Void)?
 
     public var isHost: Bool { localPlayerId != nil && localPlayerId == room?.hostPlayerId }
     public var localPlayer: PlayerInfo? { room?.players.first { $0.id == localPlayerId } }
@@ -96,7 +109,9 @@ public final class GameSession {
     }
 
     public func sendSeatingReady() async { await send(.seatingReady) }
-    public func startDetection() async { await send(.startDetection) }
+    /// The host's Detect seats / Re-detect button. Pending until a snapshot
+    /// shows a new attempt (or the server rejects it).
+    public func startDetection() async { await sendRequest(.startDetection, kind: .startDetection) }
     public func swapSeats(_ a: String, _ b: String) async { await send(.swapSeats(.init(playerIdA: a, playerIdB: b))) }
     public func mirrorSeating() async { await send(.mirrorSeating) }
 
@@ -165,10 +180,16 @@ public final class GameSession {
             sessionToken = joined.sessionToken
             room = joined.room
             pendingRequest = nil
+            roomChangeHandler?(.joined)
         case .roomState(let state):
             guard let current = room, state.code == current.code, state.version > current.version else { return }
             room = state
             if pendingRequest == .startGame, state.phase != .lobby { pendingRequest = nil }
+            if pendingRequest == .startDetection,
+               (state.seating?.detection.attemptId ?? 0) > (current.seating?.detection.attemptId ?? 0) {
+                pendingRequest = nil
+            }
+            roomChangeHandler?(.updated)
         case .roomClosed(let closed):
             clearRoom()
             lastError = UserFacingError(message: UserFacingError.message(for: closed.reason))
@@ -335,11 +356,13 @@ public final class GameSession {
     }
 
     private func clearRoom() {
+        let hadRoom = room != nil
         room = nil
         localPlayerId = nil
         sessionToken = nil
         pendingRequest = nil
         isReconnecting = false
+        if hadRoom { roomChangeHandler?(.cleared) }
     }
 
     private func makeRequestId() -> String {

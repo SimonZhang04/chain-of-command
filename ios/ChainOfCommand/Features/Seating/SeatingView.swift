@@ -2,11 +2,14 @@ import ChainCore
 import SwiftUI
 
 /// The seating circle (#16): one dot per player at their seat slot, labelled
-/// with their name, plus the detection status. Read-only for now: detection
-/// wiring is #17, host gestures and controls are #18. All layout maths lives
-/// in `SeatLayout`/`SeatingGeometry` (ChainCore).
+/// with their name, plus the detection status and the host's Detect seats
+/// button (#17). Detection itself runs in `DetectionCoordinator`, which lives
+/// beside the session. Host gestures are #18. All layout maths lives in
+/// `SeatLayout`/`SeatingGeometry` (ChainCore).
 struct SeatingView: View {
     @State private var viewModel: SeatingViewModel
+    /// Optional so previews without one still render.
+    @Environment(DetectionCoordinator.self) private var detection: DetectionCoordinator?
 
     init(session: GameSession) {
         _viewModel = State(initialValue: SeatingViewModel(session: session))
@@ -18,6 +21,9 @@ struct SeatingView: View {
             if let banner = viewModel.banner {
                 StatusBanner(banner: banner)
             }
+            if let notice = detection?.notice {
+                DetectionNoticeView(notice: notice) { detection?.dismissNotice() }
+            }
             GeometryReader { proxy in
                 SeatCircle(viewModel: viewModel, size: proxy.size)
             }
@@ -26,6 +32,7 @@ struct SeatingView: View {
         }
         .padding()
         .onAppear { viewModel.placeInitialRotationIfNeeded() }
+        .task { await detection?.seatingScreenAppeared() }
     }
 
     private var header: some View {
@@ -43,14 +50,23 @@ struct SeatingView: View {
 
     @ViewBuilder private var footer: some View {
         if viewModel.showsHostControls {
-            // Placeholder for the host's controls: Detect seats / Re-detect
-            // (#17) and rotate, swap and mirror (#18).
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [6]))
-                .foregroundStyle(.secondary)
-                .frame(height: 56)
-                .overlay(Text("Host controls (coming in #17 and #18)").font(.footnote).foregroundStyle(.secondary))
-                .accessibilityIdentifier("seating.hostControls")
+            HStack(spacing: 12) {
+                Button {
+                    Task { await viewModel.detectSeats() }
+                } label: {
+                    Label(viewModel.detectButtonTitle, systemImage: "dot.radiowaves.left.and.right")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(!viewModel.canDetectSeats)
+                .accessibilityIdentifier("seating.detectSeats")
+                Text(viewModel.readyCountText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("seating.readyCount")
+            }
+            .accessibilityIdentifier("seating.hostControls")
         } else {
             Text(viewModel.nonHostCaption)
                 .foregroundStyle(.secondary)
@@ -139,6 +155,38 @@ private struct SeatLabel: View {
             }
         }
         .opacity(seat.isConnected ? 1 : 0.5)
+    }
+}
+
+/// "Allow Nearby Interaction…" / "This iPhone can't measure distance…".
+/// Non-blocking: the game carries on, and the player can dismiss it.
+private struct DetectionNoticeView: View {
+    let notice: DetectionCoordinator.Notice
+    let dismiss: () -> Void
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(notice.message).font(.subheadline)
+                if notice.offersSettingsLink, let url = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Open Settings") { openURL(url) }
+                        .font(.subheadline.bold())
+                }
+            }
+            Spacer(minLength: 0)
+            Button(action: dismiss) {
+                Image(systemName: "xmark").font(.footnote.bold())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(10)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("seating.detectionNotice")
     }
 }
 
