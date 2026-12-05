@@ -57,6 +57,58 @@ With Docker Compose, set them in your shell or in a `.env` file next to
 
 Logs are JSON lines on stdout. Every request is logged except `GET /healthz`.
 
+## Bots
+
+`cmd/bots` fills a room with scripted players, so one developer with one
+simulator (or one phone) can run a full lobby → seating → detection flow.
+Bots are ordinary clients:
+- they mark themselves ready in seating and relay NearbyInteraction tokens;
+- they report simulated distances using the shared geometry rule
+  (`internal/simgeo`, `docs/architecture.md` §8), the same rule the iOS
+  simulated ranging uses, so bots and simulated phones agree on one table.
+
+They are not part of the Docker image.
+
+**Recipe: simulator + 4 bots.** Start the server, host a game in the
+Simulator, then fill the room with the code it shows:
+
+```sh
+cd server
+go run ./cmd/server                              # terminal 1
+go run ./cmd/bots --room KXQT --count 4          # terminal 2, with your code
+```
+
+Start the game and tap **Detect seats** on the Simulator. The bots report
+distances to everyone, including the Simulator's player, and the circle
+settles into sorted-player-ID order (up to rotation and mirror image).
+
+**A room run entirely by bots** (no phone needed): bot 1 hosts, prints the
+code on stdout, starts the game after 2 s, and starts detection once everyone
+is ready:
+
+```sh
+go run ./cmd/bots --create --count 3 --start-after 2s
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--url` | `ws://localhost:8080/ws` | Server WebSocket URL. |
+| `--room CODE` / `--create` | — | Join an existing room, or have bot 1 host a new one (exactly one). |
+| `--count N` | `4` | Number of bots. |
+| `--name-prefix` | `Bot` | Bots are named `Bot1…BotN`. |
+| `--noise σ` | `0.05` | Distance noise in metres. |
+| `--unsupported K` | `0` | The first K bots report `supported: false` (no UWB). |
+| `--leave-after d` | stay | Leave the room after `d` (e.g. `20s`). |
+| `--start-after d` | never | With `--create`: the host sends `start_game` after `d`. |
+| `--detect-after d` | `2s` | With `--create`: the longest the host waits for everyone to be ready before `start_detection`. |
+| `--seed` | time | Noise seed, for repeatable runs. |
+| `-v` | off | Debug logging. |
+
+Logs go to stderr, one compact line per snapshot: phase, players (`*` host,
+`-` disconnected), ready count, detection status and seating order by name.
+Ctrl-C makes every bot leave its room. Server errors such as `invalid_phase`
+(the game is paused) or `stale_attempt` are logged and skipped.
+
 ## Runbook: playtest over LAN
 
 Use this when the phones and the laptop running the server are in the same
