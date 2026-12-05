@@ -2,7 +2,8 @@ import Foundation
 import Observation
 
 /// What the seating screen shows (#16), derived from the session's snapshot.
-/// Read-only rendering: detection wiring is #17, host interactions are #18.
+/// Detection itself runs in `DetectionCoordinator` (#17); host interactions
+/// are #18.
 @MainActor
 @Observable
 public final class SeatingViewModel {
@@ -95,6 +96,26 @@ public final class SeatingViewModel {
         let ready = Set(seating.readyPlayerIds)
         let readyConnected = connected.filter { ready.contains($0.id) }.count
         return "\(readyConnected)/\(connected.count) players ready"
+    }
+
+    // MARK: Detect seats (#17)
+
+    /// "Detect seats" before the first attempt, "Re-detect" after.
+    public var detectButtonTitle: String {
+        (seating?.detection.attemptId ?? 0) == 0 ? "Detect seats" : "Re-detect"
+    }
+
+    /// The host's Detect seats button. Enabled even if not everyone is ready
+    /// (one stuck phone mustn't block the game); disabled while an attempt is
+    /// running, while the request is in flight, or while the game is paused.
+    public var canDetectSeats: Bool {
+        guard session.isHost, let room, let seating, !room.isPaused else { return false }
+        return seating.detection.status != .detecting && session.pendingRequest != .startDetection
+    }
+
+    public func detectSeats() async {
+        guard canDetectSeats else { return }
+        await session.startDetection()
     }
 
     public var banner: Banner? {

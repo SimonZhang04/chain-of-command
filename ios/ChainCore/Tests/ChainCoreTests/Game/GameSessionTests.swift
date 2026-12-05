@@ -53,6 +53,41 @@ struct GameSessionTests {
 
     // MARK: Intents
 
+    @Test("startDetection is pending until a snapshot shows a new attempt, or the server rejects it")
+    func startDetectionPending() async {
+        var room = TestRooms.room(phase: .seating)
+        let session = await joinedSession(room)
+        await session.startDetection()
+        #expect(session.pendingRequest == .startDetection)
+
+        room.version = 2 // e.g. someone became ready: same attempt
+        session.handle(.roomState(room))
+        #expect(session.pendingRequest == .startDetection)
+
+        room.version = 3
+        room.seating!.detection = DetectionState(status: .detecting, attemptId: 1, windowMs: 2000)
+        session.handle(.roomState(room))
+        #expect(session.pendingRequest == nil)
+
+        await session.startDetection()
+        session.handle(.error(.init(code: .detectionInProgress, message: "busy")))
+        #expect(session.pendingRequest == nil)
+        #expect(session.lastError?.request == .startDetection)
+    }
+
+    @Test("roomChangeHandler reports joins, updates and clears")
+    func roomChangeHandler() async {
+        let session = makeSession()
+        var changes: [GameSession.RoomChange] = []
+        session.roomChangeHandler = { changes.append($0) }
+        await session.host(username: "Alice")
+        session.handle(TestRooms.joined(TestRooms.room(), as: "h"))
+        session.handle(.roomState(TestRooms.room(version: 2)))
+        session.handle(.roomState(TestRooms.room(version: 2))) // stale: ignored
+        session.handle(.roomClosed(.init(reason: .hostLeft)))
+        #expect(changes == [.joined, .updated, .cleared])
+    }
+
     @Test("Each intent sends exactly the expected message")
     func intents() async throws {
         let session = makeSession()

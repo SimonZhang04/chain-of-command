@@ -4,17 +4,29 @@ import SwiftUI
 @main
 struct ChainOfCommandApp: App {
     /// The one game session for the app's lifetime, shared with every screen.
-    @State private var session = GameSession(
-        makeConnection: { WebSocketServerConnection() },
-        serverURL: { AppBuild.serverURL }
-    )
+    @State private var session: GameSession
+    /// Runs this phone's side of seat detection (#17). Lives as long as the
+    /// session, not the seating screen, so it can react to pauses.
+    @State private var detection: DetectionCoordinator
     @Environment(\.scenePhase) private var scenePhase
     @State private var wasInBackground = false
+
+    init() {
+        let session = GameSession(
+            makeConnection: { WebSocketServerConnection() },
+            serverURL: { AppBuild.serverURL }
+        )
+        _session = State(initialValue: session)
+        _detection = State(initialValue: DetectionCoordinator(session: session) { localPlayerID in
+            RangingServiceFactory.make(localPlayerID: localPlayerID)
+        })
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(session)
+                .environment(detection)
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
