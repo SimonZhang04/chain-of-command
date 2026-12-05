@@ -27,6 +27,11 @@ struct ChainOfCommandApp: App {
             RootView()
                 .environment(session)
                 .environment(detection)
+                // Don't auto-lock while in a room (see `Screen.keepsScreenAwake`).
+                // iOS honours this only while the app is in the foreground.
+                .onChange(of: session.screen.keepsScreenAwake, initial: true) { _, awake in
+                    UIApplication.shared.isIdleTimerDisabled = awake
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
