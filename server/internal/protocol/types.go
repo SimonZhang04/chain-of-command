@@ -74,6 +74,17 @@ type DetectionState struct {
 	// 0 is a meaningful value that must still be sent.
 	MissingPairs  *int   `json:"missingPairs,omitempty"`
 	FailureReason string `json:"failureReason,omitempty"`
+	// Reports is set only when Status is complete or failed: what each
+	// player reported for the attempt, sorted by player ID. Diagnostic only.
+	Reports []DetectionReport `json:"reports,omitempty"`
+}
+
+// DetectionReport is one player's accepted ranging report (§4.4.1).
+type DetectionReport struct {
+	PlayerID  string `json:"playerId"`
+	Supported bool   `json:"supported"`
+	// Measurements is never nil, so it encodes as [] rather than null.
+	Measurements []Measurement `json:"measurements"`
 }
 
 // Measurement is one measured peer in a ranging_report (§4.5).

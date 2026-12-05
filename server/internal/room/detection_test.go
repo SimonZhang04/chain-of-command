@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -354,5 +355,69 @@ func TestIntegrationOversizeTokenIsInvalidMessage(t *testing.T) {
 	})
 	if code := a.errorCode(); code != protocol.CodeInvalidMessage {
 		t.Errorf("oversize token: %s, want invalid_message", code)
+	}
+}
+
+func TestFinishedAttemptListsAcceptedReports(t *testing.T) {
+	sr := startSeating(t, "Alice", "Bob", "Carol")
+	a, b, c := sr.ids[0], sr.ids[1], sr.ids[2]
+	id := sr.startAttempt(t)
+
+	// Alice measures Carol then Bob (out of order), plus junk the server
+	// rejects: herself, an unknown peer, a zero distance, a duplicate.
+	send(sr.m, sr.conns[0], "", protocol.RangingReport{AttemptID: id, Supported: true, Measurements: []protocol.Measurement{
+		{PeerID: c, DistanceMeters: 2.5, SampleCount: 7},
+		{PeerID: b, DistanceMeters: 1.5, SampleCount: 9},
+		{PeerID: a, DistanceMeters: 1, SampleCount: 1},
+		{PeerID: "nobody", DistanceMeters: 1, SampleCount: 1},
+		{PeerID: b, DistanceMeters: 0, SampleCount: 3},
+		{PeerID: c, DistanceMeters: 9, SampleCount: 3},
+	}})
+	send(sr.m, sr.conns[1], "", protocol.RangingReport{AttemptID: id, Supported: true, Measurements: []protocol.Measurement{
+		{PeerID: a, DistanceMeters: 1.4, SampleCount: 8},
+	}})
+	// Carol can't range.
+	send(sr.m, sr.conns[2], "", protocol.RangingReport{AttemptID: id, Supported: false, Measurements: []protocol.Measurement{}})
+
+	s := expectState(t, sr.conns[0])
+	want := []protocol.DetectionReport{
+		{PlayerID: a, Supported: true, Measurements: []protocol.Measurement{
+			{PeerID: b, DistanceMeters: 1.5, SampleCount: 9},
+			{PeerID: c, DistanceMeters: 2.5, SampleCount: 7},
+		}},
+		{PlayerID: b, Supported: true, Measurements: []protocol.Measurement{
+			{PeerID: a, DistanceMeters: 1.4, SampleCount: 8},
+		}},
+		{PlayerID: c, Supported: false, Measurements: []protocol.Measurement{}},
+	}
+	// Sorted by player ID (and measurements by peer ID), whatever the join order.
+	sort.Slice(want, func(i, j int) bool { return want[i].PlayerID < want[j].PlayerID })
+	for _, r := range want {
+		ms := r.Measurements
+		sort.Slice(ms, func(i, j int) bool { return ms[i].PeerID < ms[j].PeerID })
+	}
+	if got := s.Seating.Detection.Reports; !reflect.DeepEqual(got, want) {
+		t.Fatalf("reports\n got: %+v\nwant: %+v", got, want)
+	}
+
+	// A new attempt clears them.
+	send(sr.m, sr.conns[0], "", protocol.StartDetection{})
+	if d := expectState(t, sr.conns[0]).Seating.Detection; d.Status != protocol.DetectionDetecting || d.Reports != nil {
+		t.Fatalf("detection %+v, want detecting with no reports", d)
+	}
+}
+
+func TestFailedAttemptListsReports(t *testing.T) {
+	sr := startSeating(t, "Alice", "Bob", "Carol")
+	id := sr.startAttempt(t)
+	send(sr.m, sr.conns[1], "", protocol.RangingReport{AttemptID: id, Supported: false, Measurements: []protocol.Measurement{}})
+	timeoutDetection(t, sr.m)
+	d := expectState(t, sr.conns[0]).Seating.Detection
+	if d.Status != protocol.DetectionFailed {
+		t.Fatalf("detection %+v", d)
+	}
+	want := []protocol.DetectionReport{{PlayerID: sr.ids[1], Supported: false, Measurements: []protocol.Measurement{}}}
+	if !reflect.DeepEqual(d.Reports, want) {
+		t.Fatalf("reports %+v, want %+v", d.Reports, want)
 	}
 }

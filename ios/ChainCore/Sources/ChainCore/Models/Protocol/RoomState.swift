@@ -49,16 +49,34 @@ public struct DetectionState: Codable, Sendable, Equatable {
     public var missingPairs: Int?
     /// Only when `status == .failed`.
     public var failureReason: DetectionFailureReason?
+    /// Only when `status` is `.complete` or `.failed`: each player's report
+    /// for the attempt. Diagnostic only (the debug screen); not game logic.
+    public var reports: [DetectionReport]?
 
     public init(
         status: DetectionStatus, attemptId: Int, windowMs: Int,
-        missingPairs: Int? = nil, failureReason: DetectionFailureReason? = nil
+        missingPairs: Int? = nil, failureReason: DetectionFailureReason? = nil,
+        reports: [DetectionReport]? = nil
     ) {
         self.status = status
         self.attemptId = attemptId
         self.windowMs = windowMs
         self.missingPairs = missingPairs
         self.failureReason = failureReason
+        self.reports = reports
+    }
+}
+
+/// PROTOCOL.md §4.4.1. One player's ranging report, as the server accepted it.
+public struct DetectionReport: Codable, Sendable, Equatable {
+    public var playerId: String
+    public var supported: Bool
+    public var measurements: [Measurement]
+
+    public init(playerId: String, supported: Bool, measurements: [Measurement]) {
+        self.playerId = playerId
+        self.supported = supported
+        self.measurements = measurements
     }
 }
 

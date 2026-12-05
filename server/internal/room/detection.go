@@ -2,6 +2,7 @@ package room
 
 import (
 	"log/slog"
+	"sort"
 	"time"
 
 	"github.com/SimonZhang04/chain-of-command/server/internal/protocol"
@@ -34,6 +35,9 @@ type detectionAttempt struct {
 type rangingEntry struct {
 	supported bool
 	distances map[string]float64 // peer ID → metres (validated)
+	// accepted holds the validated measurements as reported, for the
+	// diagnostic DetectionState.Reports.
+	accepted []protocol.Measurement
 }
 
 // hasData reports whether the entry contributes at least one distance.
@@ -156,6 +160,7 @@ func (r *Room) handleRangingReport(p *player, requestID string, rep protocol.Ran
 			}
 			if _, dup := entry.distances[m.PeerID]; !dup {
 				entry.distances[m.PeerID] = m.DistanceMeters
+				entry.accepted = append(entry.accepted, m)
 			}
 		}
 	}
@@ -233,6 +238,7 @@ func (r *Room) completeDetection(trigger string) {
 		d.MissingPairs = new(res.MissingPairs)
 		outcome = "complete"
 	}
+	d.Reports = detectionReports(a.reports)
 	r.seating.detection = d
 
 	missing := -1
@@ -252,6 +258,22 @@ func (r *Room) completeDetection(trigger string) {
 	)
 	r.version++
 	r.broadcast(nil)
+}
+
+// detectionReports lists every received report for DetectionState.Reports,
+// sorted by player ID, each with its measurements sorted by peer ID.
+func detectionReports(entries map[string]rangingEntry) []protocol.DetectionReport {
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]protocol.DetectionReport, 0, len(entries))
+	for id, e := range entries {
+		ms := append([]protocol.Measurement{}, e.accepted...)
+		sort.Slice(ms, func(i, j int) bool { return ms[i].PeerID < ms[j].PeerID })
+		out = append(out, protocol.DetectionReport{PlayerID: id, Supported: e.supported, Measurements: ms})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].PlayerID < out[j].PlayerID })
+	return out
 }
 
 // stopDetection cancels a running attempt's timer (room destroyed).
