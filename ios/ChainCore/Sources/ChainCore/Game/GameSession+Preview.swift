@@ -7,12 +7,22 @@ extension GameSession {
     }
 
     /// A session in a canned state, backed by a connection that does nothing.
-    public static func preview(_ state: PreviewState, asHost: Bool = true, playerCount: Int = 4) -> GameSession {
+    /// `detection` sets the seating detection state (seating states only);
+    /// `longNames` uses 16-character usernames, the maximum.
+    public static func preview(
+        _ state: PreviewState,
+        asHost: Bool = true,
+        playerCount: Int = 4,
+        detection: DetectionState? = nil,
+        longNames: Bool = false
+    ) -> GameSession {
         let session = GameSession(makeConnection: { PreviewConnection() }, serverURL: { URL(string: "ws://preview.invalid/ws")! })
         guard state != .title else { return session }
 
-        let names = ["Alice", "Bob", "Carol", "Dave", "Erin", "Frank", "Grace", "Heidi", "Ivan", "Judy",
-                     "Ken", "Liam", "Mia", "Noah", "Olga", "Pat"]
+        let names = longNames
+            ? (0..<16).map { "Wellington-\(String(format: "%05d", $0 + 1))" } // 16 characters
+            : ["Alice", "Bob", "Carol", "Dave", "Erin", "Frank", "Grace", "Heidi", "Ivan", "Judy",
+               "Ken", "Liam", "Mia", "Noah", "Olga", "Pat"]
         var players = (0..<max(1, min(playerCount, names.count))).map { i in
             PlayerInfo(id: "player-\(i)", username: names[i], isHost: i == 0, connected: true)
         }
@@ -29,8 +39,8 @@ extension GameSession {
             code: "KXQT", version: 1, phase: phase, hostPlayerId: players[0].id,
             minPlayers: 2, maxPlayers: 10, players: players,
             seating: phase == .lobby ? nil : SeatingState(
-                order: players.map(\.id), readyPlayerIds: [],
-                detection: DetectionState(status: .pending, attemptId: 0, windowMs: 2000)))
+                order: players.map(\.id), readyPlayerIds: Array(players.prefix(players.count / 2).map(\.id)),
+                detection: detection ?? DetectionState(status: .pending, attemptId: 0, windowMs: 2000)))
         let me = asHost ? players[0].id : players[min(1, players.count - 1)].id
         session.handle(.roomJoined(.init(playerId: me, sessionToken: "preview", room: room)))
         return session

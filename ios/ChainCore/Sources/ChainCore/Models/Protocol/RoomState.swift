@@ -49,6 +49,17 @@ public struct DetectionState: Codable, Sendable, Equatable {
     public var missingPairs: Int?
     /// Only when `status == .failed`.
     public var failureReason: DetectionFailureReason?
+
+    public init(
+        status: DetectionStatus, attemptId: Int, windowMs: Int,
+        missingPairs: Int? = nil, failureReason: DetectionFailureReason? = nil
+    ) {
+        self.status = status
+        self.attemptId = attemptId
+        self.windowMs = windowMs
+        self.missingPairs = missingPairs
+        self.failureReason = failureReason
+    }
 }
 
 /// PROTOCOL.md §4.5.

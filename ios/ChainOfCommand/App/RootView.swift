@@ -38,7 +38,7 @@ struct RootView: View {
         case .lobby:
             LobbyView(session: session)
         case .seating:
-            SeatingPlaceholderView()
+            SeatingView(session: session)
         case .paused(let missing):
             PausedGameView(missing: missing)
         case .unsupportedPhase:
