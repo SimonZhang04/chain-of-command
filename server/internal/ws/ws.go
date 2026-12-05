@@ -319,11 +319,16 @@ func (c *conn) writeLoop(ctx context.Context, timeout time.Duration) {
 				return
 			}
 		case <-c.closing:
-			// A slow client's backlog is abandoned. Otherwise flush what
-			// was queued before Close, so e.g. room_closed arrives first.
-			if c.closeCode != websocket.StatusPolicyViolation {
-				c.flush(ctx, timeout)
+			if c.closeCode == websocket.StatusPolicyViolation {
+				// A slow client has stopped reading: abandon its backlog and
+				// drop it at once. It would never answer a close handshake,
+				// and Close would wait (about 5 s) for that answer.
+				_ = c.ws.CloseNow()
+				return
 			}
+			// Otherwise flush what was queued before Close, so e.g.
+			// room_closed arrives first, then close politely.
+			c.flush(ctx, timeout)
 			_ = c.ws.Close(c.closeCode, c.closeReason)
 			return
 		}
