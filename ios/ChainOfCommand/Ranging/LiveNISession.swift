@@ -110,11 +110,31 @@ extension RangingServiceFactory {
         }
     }
 
+    /// Whether real NearbyInteraction ranging will be used on this run: the
+    /// NearbyInteraction backend is selected and the device has UWB.
+    @MainActor
+    static func usesNearbyInteraction(defaults: UserDefaults = .standard) -> Bool {
+        backend(defaults: defaults, isSimulator: isSimulator, isDebugBuild: AppBuild.isDebug) == .nearbyInteraction
+            && NISession.deviceCapabilities.supportsPreciseDistanceMeasurement
+    }
+
     private static var isSimulator: Bool {
         #if targetEnvironment(simulator)
         true
         #else
         false
         #endif
+    }
+}
+
+extension NearbyInteractionPermission {
+    /// Asks with a real `NISession`, unless this run uses simulated ranging
+    /// or the device has no UWB (then there is nothing to ask for).
+    @MainActor
+    static func live() -> NearbyInteractionPermission {
+        NearbyInteractionPermission(
+            isAvailable: RangingServiceFactory.usesNearbyInteraction(),
+            makeSession: { LiveNISession() }
+        )
     }
 }

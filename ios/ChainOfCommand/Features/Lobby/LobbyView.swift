@@ -9,6 +9,14 @@ struct LobbyView: View {
     @State private var viewModel: LobbyViewModel
     @State private var isConfirmingLeave = false
     @State private var didCopy = false
+    /// Asks for Nearby Interaction while players wait, so iOS's prompt
+    /// doesn't land in the middle of seat detection.
+    @State private var nearbyPermission = NearbyInteractionPermission.live()
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    /// Blocks the lobby while Nearby Interaction is denied. Its only button
+    /// leaves for Settings; returning re-checks and shows it again if needed.
+    @State private var isShowingNearbyDenied = false
 
     init(session: GameSession) {
         _viewModel = State(initialValue: LobbyViewModel(session: session))
@@ -39,6 +47,23 @@ struct LobbyView: View {
                 .padding()
         }
         .safeAreaInset(edge: .top) { header }
+        .onAppear { nearbyPermission.request() }
+        // Gone before detection opens its own sessions in the seating phase.
+        .onDisappear { nearbyPermission.release() }
+        .onChange(of: scenePhase) { _, phase in
+            // Pick up a change made in Settings.
+            if phase == .active { nearbyPermission.request() }
+        }
+        .onChange(of: nearbyPermission.status) { _, status in
+            isShowingNearbyDenied = status == .denied
+        }
+        .alert("Nearby Interaction is off", isPresented: $isShowingNearbyDenied) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+        } message: {
+            Text("This app does not work without Nearby Interaction.")
+        }
         .confirmationDialog(
             "Leave the lobby?",
             isPresented: $isConfirmingLeave,
