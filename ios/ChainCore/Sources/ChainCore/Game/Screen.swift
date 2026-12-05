@@ -24,6 +24,12 @@ public enum Screen: Equatable, Sendable {
             return missing.isEmpty ? .seating : .paused(missing: missing)
         }
     }
+
+    /// Whether the phone should be kept from auto-locking: whenever the player
+    /// is in a room. NearbyInteraction only ranges while the app is on screen,
+    /// so a phone that locks mid-detection reports nothing. The title screen
+    /// locks normally, so a phone left there doesn't stay lit.
+    public var keepsScreenAwake: Bool { self != .title }
 }
 
 extension RoomState {
