@@ -374,12 +374,11 @@ func TestPausedGameRejectsInGameCommands(t *testing.T) {
 				c.take()
 			}
 
-			// Not paused yet: the seating commands are still unimplemented
-			// (#8, #9), not paused.
+			// Not paused yet: the host's mirror goes through (#9).
 			send(m, alice, "r0", protocol.MirrorSeating{})
-			if e := expectErrorMsg(t, alice, "r0"); e.Message == pausedMessage {
-				t.Errorf("paused before anyone left")
-			}
+			expectState(t, alice)
+			bob.take()
+			carol.take()
 
 			stayer := alice
 			if leaver == "host" {

@@ -279,13 +279,14 @@ func (r *Room) handleCommand(conn ws.Conn, msg protocol.Message) {
 		r.handleNiToken(p, msg.RequestID, m)
 	case protocol.RangingReport:
 		r.handleRangingReport(p, msg.RequestID, m)
+	case protocol.SwapSeats:
+		r.handleSwapSeats(p, msg.RequestID, m)
+	case protocol.MirrorSeating:
+		r.handleMirrorSeating(p, msg.RequestID)
 	default:
-		if r.paused() {
-			sendError(conn, protocol.CodeInvalidPhase, pausedMessage, msg.RequestID)
-			return
-		}
-		// The seat adjustment commands (swap, mirror) arrive in #9.
-		sendError(conn, protocol.CodeInvalidPhase, "not implemented", msg.RequestID)
+		// Every client → server message type is handled above or by the
+		// Manager (create, join, leave, resume).
+		sendError(conn, protocol.CodeInvalidMessage, "Unsupported message type.", msg.RequestID)
 	}
 }
 
