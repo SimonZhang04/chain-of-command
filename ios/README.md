@@ -109,6 +109,8 @@ Notes:
 - ATS allows plain `ws://` only to local-network hosts (`NSAllowsLocalNetworking`).
   Anything on the public internet must use `wss://`.
 - iOS prompts for Local Network permission the first time the app reaches a LAN host.
+- iOS prompts for Nearby Interaction permission when a player enters the lobby, before
+  seat detection needs it. If it was denied, the lobby shows a notice linking to Settings.
 
 Debug Settings also has a **Use simulated ranging** toggle (UserDefaults key
 `debug.useSimulatedRanging`). It's a placeholder for now.

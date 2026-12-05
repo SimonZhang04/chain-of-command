@@ -9,6 +9,10 @@ struct LobbyView: View {
     @State private var viewModel: LobbyViewModel
     @State private var isConfirmingLeave = false
     @State private var didCopy = false
+    /// Asks for Nearby Interaction while players wait, so iOS's prompt
+    /// doesn't land in the middle of seat detection.
+    @State private var nearbyPermission = NearbyInteractionPermission.live()
+    @Environment(\.scenePhase) private var scenePhase
 
     init(session: GameSession) {
         _viewModel = State(initialValue: LobbyViewModel(session: session))
@@ -17,6 +21,11 @@ struct LobbyView: View {
     var body: some View {
         VStack(spacing: 0) {
             List {
+                if nearbyPermission.status == .denied {
+                    Section {
+                        NearbyPermissionNotice()
+                    }
+                }
                 Section {
                     codeCard
                 }
@@ -39,6 +48,14 @@ struct LobbyView: View {
                 .padding()
         }
         .safeAreaInset(edge: .top) { header }
+        .animation(.default, value: nearbyPermission.status)
+        .onAppear { nearbyPermission.request() }
+        // Gone before detection opens its own sessions in the seating phase.
+        .onDisappear { nearbyPermission.release() }
+        .onChange(of: scenePhase) { _, phase in
+            // Pick up a change made in Settings.
+            if phase == .active { nearbyPermission.request() }
+        }
         .confirmationDialog(
             "Leave the lobby?",
             isPresented: $isConfirmingLeave,
@@ -134,6 +151,28 @@ struct LobbyView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
         }
+    }
+}
+
+/// Shown in the lobby when Nearby Interaction was denied: without it this
+/// phone can't measure distances, and seat detection gets less accurate.
+private struct NearbyPermissionNotice: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Allow Nearby Interaction so this phone can help detect where everyone is sitting.")
+                    .font(.subheadline)
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Open Settings") { openURL(url) }
+                        .font(.subheadline.bold())
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("lobby.nearbyPermissionNotice")
     }
 }
 
