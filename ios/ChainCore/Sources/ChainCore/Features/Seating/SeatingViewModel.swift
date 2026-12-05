@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 /// What the seating screen shows (#16), derived from the session's snapshot.
-/// Detection itself runs in `DetectionCoordinator` (#17); host interactions
-/// are #18.
+/// Detection itself runs in `DetectionCoordinator` (#17). Rotation is local to
+/// this phone; swap and mirror are the host's (#18).
 @MainActor
 @Observable
 public final class SeatingViewModel {
@@ -29,7 +29,7 @@ public final class SeatingViewModel {
 
     /// Where slot 0 is drawn, in degrees clockwise from 12 o'clock. Local to
     /// this phone: set once (own seat at the bottom) and never changed by
-    /// snapshots. #18 adds the rotate gesture.
+    /// snapshots. Changed only by the rotate gesture (#18).
     public var localRotation: Double = 0
     public private(set) var hasPlacedRotation = false
 
@@ -116,6 +116,47 @@ public final class SeatingViewModel {
     public func detectSeats() async {
         guard canDetectSeats else { return }
         await session.startDetection()
+    }
+
+    // MARK: Rotate, swap, mirror (#18)
+
+    /// Every player can spin their own view, always (even while detecting).
+    /// It's local: nothing is sent to the server.
+    public let canRotate = true
+
+    /// Turns this phone's view by `degrees` (positive = clockwise).
+    public func rotate(by degrees: Double) {
+        localRotation = SeatLayout.normalized(localRotation + degrees)
+    }
+
+    /// Back to the default view: this player's own seat at the bottom.
+    public func resetRotation() {
+        guard let order = seating?.order, let me = session.localPlayerId,
+              let slot = order.firstIndex(of: me) else { return }
+        localRotation = SeatLayout.defaultRotation(localSlot: slot, count: order.count)
+    }
+
+    /// Whether the host can swap seats and mirror right now. The server
+    /// rejects both while paused (`invalid_phase`) and during an attempt
+    /// (`detection_in_progress`), so the controls grey out instead.
+    public var canRearrange: Bool {
+        guard session.isHost, let room, let seating, !room.isPaused else { return false }
+        return seating.detection.status != .detecting
+    }
+
+    public let mirrorHelpText = "If the circle is flipped compared to the table, tap Mirror to reverse the direction."
+
+    /// Swaps the players in two seat slots (drag-to-swap). Nothing is sent
+    /// for the same slot or an out-of-range one.
+    public func swapSeats(slot a: Int, with b: Int) async {
+        guard canRearrange, a != b, let order = seating?.order,
+              order.indices.contains(a), order.indices.contains(b) else { return }
+        await session.swapSeats(order[a], order[b])
+    }
+
+    public func mirror() async {
+        guard canRearrange else { return }
+        await session.mirrorSeating()
     }
 
     public var banner: Banner? {
