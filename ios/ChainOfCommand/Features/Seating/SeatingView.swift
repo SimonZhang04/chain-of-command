@@ -4,8 +4,9 @@ import SwiftUI
 /// The seating circle (#16): one dot per player at their seat slot, labelled
 /// with their name, plus the detection status and the host's Detect seats
 /// button (#17). Detection itself runs in `DetectionCoordinator`, which lives
-/// beside the session. Host gestures are #18. All layout maths lives in
-/// `SeatLayout`/`SeatingGeometry` (ChainCore).
+/// beside the session. Rotate, drag-to-swap and Mirror are #18. All layout
+/// and gesture maths lives in ChainCore (`SeatLayout`, `SeatingGeometry`,
+/// `RotationMath`, `SeatHitTest`).
 struct SeatingView: View {
     @State private var viewModel: SeatingViewModel
     /// Optional so previews without one still render.
@@ -28,6 +29,13 @@ struct SeatingView: View {
                 SeatCircle(viewModel: viewModel, size: proxy.size)
             }
             .frame(minHeight: 280)
+            .overlay(alignment: .topTrailing) {
+                Button("Reset view", systemImage: "arrow.counterclockwise") { withAnimation { viewModel.resetRotation() } }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
+                    .clipShape(Circle())
+                    .accessibilityIdentifier("seating.resetView")
+            }
             footer
         }
         .padding()
@@ -50,17 +58,29 @@ struct SeatingView: View {
 
     @ViewBuilder private var footer: some View {
         if viewModel.showsHostControls {
-            HStack(spacing: 12) {
-                Button {
-                    Task { await viewModel.detectSeats() }
-                } label: {
-                    Label(viewModel.detectButtonTitle, systemImage: "dot.radiowaves.left.and.right")
-                        .frame(maxWidth: .infinity)
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button {
+                        Task { await viewModel.detectSeats() }
+                    } label: {
+                        Label(viewModel.detectButtonTitle, systemImage: "dot.radiowaves.left.and.right")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(!viewModel.canDetectSeats)
+                    .accessibilityIdentifier("seating.detectSeats")
+                    Button {
+                        Task { await viewModel.mirror() }
+                    } label: {
+                        Label("Mirror", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .disabled(!viewModel.canRearrange)
+                    .accessibilityIdentifier("seating.mirror")
+                    MirrorHelpButton(text: viewModel.mirrorHelpText)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(!viewModel.canDetectSeats)
-                .accessibilityIdentifier("seating.detectSeats")
                 Text(viewModel.readyCountText)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -75,15 +95,64 @@ struct SeatingView: View {
     }
 }
 
-/// The table and the players' dots and labels.
+/// The ⓘ next to Mirror.
+private struct MirrorHelpButton: View {
+    let text: String
+    @State private var isShowing = false
+
+    var body: some View {
+        Button("About Mirror", systemImage: "info.circle") { isShowing = true }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("seating.mirrorHelp")
+            .popover(isPresented: $isShowing) {
+                Text(text)
+                    .font(.subheadline)
+                    .padding()
+                    .frame(idealWidth: 260)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .presentationCompactAdaptation(.popover)
+            }
+    }
+}
+
+/// The table and the players' dots and labels, plus the seating gestures
+/// (#18): every player can spin their own view (one-finger drag along the
+/// ring, or two-finger twist); the host can long-press a dot and drop it on
+/// another seat to swap them. The maths is in `RotationMath`/`SeatHitTest`.
 private struct SeatCircle: View {
     let viewModel: SeatingViewModel
     let size: CGSize
+
+    static let space = "seatCircle"
+
+    /// A one-finger rotate drag in progress. `blocked`: it started on a dot
+    /// the host could drag instead, so it doesn't rotate.
+    private struct RotateTrack: Equatable {
+        var last: CGPoint
+        var blocked: Bool
+    }
+
+    /// The host's dot drag in progress (after the long press).
+    private struct SeatDrag: Equatable {
+        let slot: Int
+        var location: CGPoint
+        var target: Int?
+    }
+
+    // Gesture state resets on its own if a gesture is cancelled (for
+    // example when detection starts mid-drag and swapping turns off).
+    @GestureState private var rotateTrack: RotateTrack?
+    @GestureState private var twistLast: Double = 0
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.35, dampingFraction: 0.8)))
+    private var seatDrag: SeatDrag?
 
     var body: some View {
         let count = viewModel.seatCount
         let geometry = SeatingGeometry(size: size, count: count)
         let rotation = viewModel.localRotation
+        let hitTest = SeatHitTest(geometry: geometry, count: count, rotationDegrees: rotation)
         ZStack {
             Circle()
                 .fill(.quaternary)
@@ -91,19 +160,78 @@ private struct SeatCircle: View {
                 .position(geometry.center)
                 .accessibilityHidden(true)
             ForEach(viewModel.seats) { seat in
-                SeatMarker(seat: seat, geometry: geometry)
-                    .position(geometry.seatPoint(slot: seat.slot, count: count, rotationDegrees: rotation))
+                let home = geometry.seatPoint(slot: seat.slot, count: count, rotationDegrees: rotation)
+                let dragging = seatDrag?.slot == seat.slot
+                SeatMarker(seat: seat, geometry: geometry,
+                           isDragging: dragging, isDropTarget: seatDrag?.target == seat.slot)
+                    .padding(8) // a bigger grab area than the dot
+                    .contentShape(Circle())
+                    .gesture(swapGesture(slot: seat.slot, home: home, hitTest: hitTest),
+                             including: viewModel.canRearrange ? .all : .subviews)
+                    .position(dragging ? seatDrag?.location ?? home : home)
+                    .zIndex(dragging ? 1 : 0)
                 SeatLabel(seat: seat)
                     .frame(width: geometry.labelSize.width, height: geometry.labelSize.height)
                     .position(center(of: geometry.labelFrame(slot: seat.slot, count: count, rotationDegrees: rotation)))
+                    .opacity(dragging ? 0.3 : 1)
                     .accessibilityHidden(true) // the marker carries the full label
             }
         }
+        .contentShape(Rectangle()) // drags on empty table space rotate too
+        .coordinateSpace(.named(Self.space))
+        .gesture(rotateGesture(center: geometry.center, hitTest: hitTest))
+        .simultaneousGesture(twistGesture)
+        // Light tap when the dragged dot is over a seat it can swap with.
+        .sensoryFeedback(.impact(weight: .light), trigger: seatDrag?.target) { _, new in new != nil }
         // Order changes (re-detect, swaps) glide to the new seats; the local
         // rotation stays as it is.
         .animation(.spring(response: 0.5, dampingFraction: 0.8), value: viewModel.seats.map(\.slot))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Seating circle, clockwise")
+    }
+
+    /// One finger along the ring (not starting on a draggable dot) spins
+    /// this phone's view. Local only.
+    private func rotateGesture(center: CGPoint, hitTest: SeatHitTest) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named(Self.space))
+            .updating($rotateTrack) { value, track, _ in
+                if track == nil {
+                    let onDot = viewModel.canRearrange && hitTest.slot(at: value.startLocation) != nil
+                    track = RotateTrack(last: value.startLocation, blocked: onDot)
+                }
+                guard var current = track, !current.blocked else { return }
+                viewModel.rotate(by: RotationMath.delta(from: current.last, to: value.location, center: center))
+                current.last = value.location
+                track = current
+            }
+    }
+
+    /// Two-finger twist also spins the view.
+    private var twistGesture: some Gesture {
+        RotateGesture()
+            .updating($twistLast) { value, last, _ in
+                let degrees = value.rotation.degrees
+                viewModel.rotate(by: degrees - last)
+                last = degrees
+            }
+    }
+
+    /// Host only: long-press a dot, drag it onto another seat, let go to
+    /// swap. Off-ring or back on its own seat: it snaps back, nothing sent.
+    private func swapGesture(slot: Int, home: CGPoint, hitTest: SeatHitTest) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.2)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space)))
+            .updating($seatDrag) { value, drag, _ in
+                guard case .second(true, let dragValue) = value else { return }
+                let location = dragValue?.location ?? home
+                drag = SeatDrag(slot: slot, location: location,
+                                target: hitTest.dropTarget(for: location, draggedSlot: slot))
+            }
+            .onEnded { value in
+                guard case .second(true, let dragValue?) = value,
+                      let target = hitTest.dropTarget(for: dragValue.location, draggedSlot: slot) else { return }
+                Task { await viewModel.swapSeats(slot: slot, with: target) }
+            }
     }
 
     private func center(of rect: CGRect) -> CGPoint {
@@ -114,12 +242,19 @@ private struct SeatCircle: View {
 private struct SeatMarker: View {
     let seat: SeatingViewModel.Seat
     let geometry: SeatingGeometry
+    var isDragging = false
+    var isDropTarget = false
 
     var body: some View {
         ZStack {
             Circle()
                 .fill(seat.isYou ? Color.accentColor : Color.secondary)
                 .frame(width: geometry.dotDiameter, height: geometry.dotDiameter)
+            if isDropTarget {
+                Circle()
+                    .strokeBorder(Color.accentColor, lineWidth: 3)
+                    .frame(width: geometry.dotDiameter + 12, height: geometry.dotDiameter + 12)
+            }
             if seat.isHost {
                 Image(systemName: "crown.fill")
                     .font(.system(size: 12))
@@ -132,6 +267,8 @@ private struct SeatMarker: View {
                     .foregroundStyle(.white)
             }
         }
+        .scaleEffect(isDragging ? 1.25 : 1)
+        .shadow(radius: isDragging ? 4 : 0)
         .opacity(seat.isConnected ? 1 : 0.4)
         .accessibilityElement()
         .accessibilityLabel(seat.accessibilityLabel)
