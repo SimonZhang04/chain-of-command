@@ -13,6 +13,10 @@ struct LobbyView: View {
     /// doesn't land in the middle of seat detection.
     @State private var nearbyPermission = NearbyInteractionPermission.live()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    /// Blocks the lobby while Nearby Interaction is denied. Its only button
+    /// leaves for Settings; returning re-checks and shows it again if needed.
+    @State private var isShowingNearbyDenied = false
 
     init(session: GameSession) {
         _viewModel = State(initialValue: LobbyViewModel(session: session))
@@ -21,11 +25,6 @@ struct LobbyView: View {
     var body: some View {
         VStack(spacing: 0) {
             List {
-                if nearbyPermission.status == .denied {
-                    Section {
-                        NearbyPermissionNotice()
-                    }
-                }
                 Section {
                     codeCard
                 }
@@ -48,13 +47,22 @@ struct LobbyView: View {
                 .padding()
         }
         .safeAreaInset(edge: .top) { header }
-        .animation(.default, value: nearbyPermission.status)
         .onAppear { nearbyPermission.request() }
         // Gone before detection opens its own sessions in the seating phase.
         .onDisappear { nearbyPermission.release() }
         .onChange(of: scenePhase) { _, phase in
             // Pick up a change made in Settings.
             if phase == .active { nearbyPermission.request() }
+        }
+        .onChange(of: nearbyPermission.status) { _, status in
+            isShowingNearbyDenied = status == .denied
+        }
+        .alert("Nearby Interaction is off", isPresented: $isShowingNearbyDenied) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+        } message: {
+            Text("This app does not work without Nearby Interaction.")
         }
         .confirmationDialog(
             "Leave the lobby?",
@@ -151,28 +159,6 @@ struct LobbyView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
         }
-    }
-}
-
-/// Shown in the lobby when Nearby Interaction was denied: without it this
-/// phone can't measure distances, and seat detection gets less accurate.
-private struct NearbyPermissionNotice: View {
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Allow Nearby Interaction so this phone can help detect where everyone is sitting.")
-                    .font(.subheadline)
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    Button("Open Settings") { openURL(url) }
-                        .font(.subheadline.bold())
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("lobby.nearbyPermissionNotice")
     }
 }
 
