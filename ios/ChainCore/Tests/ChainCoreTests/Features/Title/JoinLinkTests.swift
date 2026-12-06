@@ -16,7 +16,9 @@ struct JoinLinkTests {
         for raw in ["https://chain-of-command-g8pw.onrender.com/join/KXQT",
                     "https://chain-of-command-g8pw.onrender.com/join/kxqt",
                     "https://Chain-of-Command-G8PW.onrender.com/join/KXQT/",
-                    "https://chain-of-command-g8pw.onrender.com/join/KXQT?from=share"] {
+                    "https://chain-of-command-g8pw.onrender.com/join/KXQT?from=share",
+                    "chainofcommand://join/KXQT",
+                    "chainofcommand://join/kxqt/"] {
             #expect(link.code(from: URL(string: raw)!) == "KXQT", "\(raw)")
         }
     }
@@ -24,7 +26,10 @@ struct JoinLinkTests {
     @Test("Rejects other hosts, schemes and paths, and invalid codes", arguments: [
         "https://example.com/join/KXQT",
         "http://chain-of-command-g8pw.onrender.com/join/KXQT",
-        "chainofcommand://join/KXQT",
+        "otherapp://join/KXQT",
+        "chainofcommand://room/KXQT",
+        "chainofcommand://join",
+        "chainofcommand://join/KXQO",
         "https://chain-of-command-g8pw.onrender.com/KXQT",
         "https://chain-of-command-g8pw.onrender.com/join",
         "https://chain-of-command-g8pw.onrender.com/join/KXQT/extra",
@@ -72,39 +77,44 @@ struct InviteLinkTests {
         return defaults
     }
 
-    @Test("On the title screen, a link opens the Join sheet with the code filled in; nothing is sent until Join")
-    func opensJoinSheet() async {
+    @Test("On the title screen with a saved name, a link joins the room straight away",
+          arguments: ["https://chain-of-command-g8pw.onrender.com/join/KXQT", "chainofcommand://join/KXQT"])
+    func joinsImmediately(raw: String) async {
         let session = makeSession()
         let vm = TitleViewModel(session: session, defaults: freshDefaults(name: "Bob"))
-        #expect(session.handleOpenURL(link.url(for: "KXQT")))
-        vm.consumeInvite()
+        #expect(session.handleOpenURL(URL(string: raw)!))
+        await vm.consumeInvite()
         #expect(session.pendingInviteCode == nil)
+        #expect(connection.sentMessages == [.joinRoom(.init(roomCode: "KXQT", username: "Bob"))])
+        // The sheet shows the progress, and any error inline.
         #expect(vm.isJoinSheetPresented)
         #expect(vm.joinCode == "KXQT")
-        #expect(connection.sentMessages.isEmpty)
-
-        await vm.join()
-        #expect(connection.sentMessages == [.joinRoom(.init(roomCode: "KXQT", username: "Bob"))])
+        #expect(vm.isJoining)
     }
 
-    @Test("Without a name yet, the code waits with a hint, and Join Game opens with it")
-    func waitsForName() {
+    @Test("Without a name yet, the code waits with a hint; Join Game then joins it directly")
+    func waitsForName() async {
         let session = makeSession()
         let vm = TitleViewModel(session: session, defaults: freshDefaults())
         session.handleOpenURL(link.url(for: "KXQT"))
-        vm.consumeInvite()
+        await vm.consumeInvite()
         #expect(!vm.isJoinSheetPresented)
+        #expect(connection.sentMessages.isEmpty)
         #expect(vm.inviteHint == "Enter your name, then tap Join Game to join KXQT.")
 
         vm.username = "Bob"
-        vm.openJoinSheet()
-        #expect(vm.joinCode == "KXQT")
+        await vm.joinGameTapped()
+        #expect(connection.sentMessages == [.joinRoom(.init(roomCode: "KXQT", username: "Bob"))])
         #expect(vm.inviteHint == nil)
+    }
 
-        // Used once: a later Join Game starts empty again.
-        vm.isJoinSheetPresented = false
-        vm.openJoinSheet()
+    @Test("Without an invite, Join Game just opens an empty sheet")
+    func joinGameWithoutInvite() async {
+        let vm = TitleViewModel(session: makeSession(), defaults: freshDefaults(name: "Bob"))
+        await vm.joinGameTapped()
+        #expect(vm.isJoinSheetPresented)
         #expect(vm.joinCode == "")
+        #expect(connection.sentMessages.isEmpty)
     }
 
     @Test("Already in a room: the same room's link does nothing; another room's asks to leave first")

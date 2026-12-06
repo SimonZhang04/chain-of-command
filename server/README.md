@@ -66,8 +66,10 @@ the app, iOS opens the link in the app (a universal link), which fills in the
 code on the Join sheet. iOS checks this against
 `/.well-known/apple-app-site-association`, served from `APPLE_APP_IDS`;
 Apple's CDN fetches and caches it, so a change can take a while to reach
-phones. Anyone else gets a small page at `/join/CODE` with the code and the
-optional `APP_DOWNLOAD_URL` button. The page doesn't check whether the room
+phones. Otherwise the link opens a small page at `/join/CODE` with the code,
+an **Open in app** button (`chainofcommand://join/CODE`, the app's URL scheme),
+and the optional `APP_DOWNLOAD_URL` link. iOS only opens the app directly if
+the installed app's `<team>.<bundle ID>` is in `APPLE_APP_IDS`. The page doesn't check whether the room
 exists.
 
 ```sh

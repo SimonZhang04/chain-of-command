@@ -4,6 +4,17 @@
 <dict>
 	<key>HostedServerURL</key>
 	<string>$(HOSTED_SERVER_URL)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Room invites</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>chainofcommand</string>
+			</array>
+		</dict>
+	</array>
 	<key>JoinLinkHost</key>
 	<string>$(JOIN_LINK_HOST)</string>
 	<key>ServerURL</key>

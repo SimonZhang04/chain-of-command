@@ -42,7 +42,7 @@ struct TitleView: View {
         .onDisappear { viewModel.isJoinSheetPresented = false }
         // An invite link opened the app (or arrived while on this screen).
         .onChange(of: session.pendingInviteCode, initial: true) { _, code in
-            if code != nil { viewModel.consumeInvite() }
+            if code != nil { Task { await viewModel.consumeInvite() } }
             if viewModel.invitedCode != nil, !viewModel.canStart { isUsernameFocused = true }
         }
         .sheet(isPresented: $viewModel.isJoinSheetPresented) {
@@ -134,7 +134,7 @@ struct TitleView: View {
 
             Button {
                 isUsernameFocused = false
-                viewModel.openJoinSheet()
+                Task { await viewModel.joinGameTapped() }
             } label: {
                 Text("Join Game").frame(maxWidth: .infinity)
             }

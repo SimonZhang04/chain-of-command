@@ -61,7 +61,8 @@ func TestJoinPage(t *testing.T) {
 		t.Fatalf("status = %d", w.Code)
 	}
 	body := w.Body.String()
-	for _, want := range []string{"KXQT", "Join Game", `href="https://testflight.apple.com/join/abc"`} {
+	for _, want := range []string{"KXQT", "Join Game", `href="chainofcommand://join/KXQT"`, "Open in app",
+		`href="https://testflight.apple.com/join/abc"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page missing %q", want)
 		}
@@ -72,8 +73,8 @@ func TestJoinPage(t *testing.T) {
 }
 
 func TestJoinPageWithoutDownloadLink(t *testing.T) {
-	if body := serve(t, Options{}, "/join/KXQT").Body.String(); strings.Contains(body, "Get the app") {
-		t.Error("page shows Get the app without a download URL")
+	if body := serve(t, Options{}, "/join/KXQT").Body.String(); strings.Contains(body, "Get it") {
+		t.Error("page shows the download link without a download URL")
 	}
 }
 
@@ -86,6 +87,9 @@ func TestJoinPageRejectsBadCodes(t *testing.T) {
 		}
 		if strings.Contains(w.Body.String(), "<b>") {
 			t.Errorf("%s: unescaped input in page", code)
+		}
+		if strings.Contains(w.Body.String(), "chainofcommand://") {
+			t.Errorf("%s: app link offered for an invalid code", code)
 		}
 	}
 }

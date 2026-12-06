@@ -108,14 +108,23 @@ public final class TitleViewModel {
         await session.host(username: name)
     }
 
-    /// Picks up an invite link's code from the session. With a valid name the
-    /// Join sheet opens with the code filled in (the player still taps Join,
-    /// so a stray link can't put them in a room); otherwise it waits.
-    public func consumeInvite() {
+    /// Picks up an invite link's code from the session and joins that room
+    /// straight away, with the saved name. Without a valid name it waits:
+    /// the player enters one and taps Join Game.
+    public func consumeInvite() async {
         guard let code = session.pendingInviteCode else { return }
         session.pendingInviteCode = nil
         invitedCode = code
-        if canStart { openJoinSheet() }
+        if canStart { await joinGameTapped() }
+    }
+
+    /// The Join Game button. With an invite waiting it joins that room
+    /// directly (the sheet opens to show progress and any error, like "No
+    /// room with that code"); otherwise it opens the sheet to type a code.
+    public func joinGameTapped() async {
+        let hadInvite = invitedCode != nil
+        openJoinSheet()
+        if hadInvite, isJoinSheetPresented { await join() }
     }
 
     public func openJoinSheet() {
