@@ -5,8 +5,9 @@
 //
 //   cp ios/Config/Local.xcconfig.template ios/Config/Local.xcconfig
 //
-// Local.xcconfig is optionally included at the end of Debug.xcconfig and
-// Release.xcconfig, so anything set here overrides the shared defaults.
+// Local.xcconfig is optionally included at the end of Debug.xcconfig, so
+// anything set here overrides the shared defaults for Debug builds. Release
+// builds (archives, TestFlight) ignore it.
 
 // Your Apple Developer Team ID (Xcode > Settings > Accounts, or developer.apple.com > Membership).
 DEVELOPMENT_TEAM = ABCDE12345

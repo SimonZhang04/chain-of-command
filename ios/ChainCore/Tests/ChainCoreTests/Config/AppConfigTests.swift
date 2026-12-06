@@ -119,6 +119,29 @@ struct AppConfigTests {
         }
     }
 
+    @Test("Release ships the hosted server over wss, and archives ignore Local.xcconfig")
+    func releaseIsReproducible() throws {
+        let raw = try #require(try RepoPaths.xcconfigValue("SERVER_URL", in: "Release.xcconfig"))
+        let url = try #require(AppConfig.validatedWebSocketURL(raw))
+        #expect(url.scheme == "wss")
+        #expect(url.host() != "localhost" && url.host()?.hasSuffix(".local") == false)
+
+        // A developer's Local.xcconfig (team, bundle ID, laptop server) must
+        // never leak into a TestFlight archive.
+        let release = try String(contentsOf: RepoPaths.configDirectory.appending(path: "Release.xcconfig"), encoding: .utf8)
+        let includes = release.split(separator: "\n").filter { $0.hasPrefix("#include") }
+        #expect(includes == [#"#include "Base.xcconfig""#])
+    }
+
+    @Test("App Store Connect settings: team, bundle ID, app icon")
+    func appStoreSettings() throws {
+        #expect(try RepoPaths.xcconfigValue("DEVELOPMENT_TEAM", in: "Base.xcconfig") == "9SLN3MCR92")
+        #expect(try RepoPaths.xcconfigValue("APP_BUNDLE_IDENTIFIER", in: "Base.xcconfig") == "com.chainofcommand.game")
+        #expect(try RepoPaths.xcconfigValue("ASSETCATALOG_COMPILER_APPICON_NAME", in: "Base.xcconfig") == "AppIcon")
+        let icon = RepoPaths.iosDirectory.appending(path: "ChainOfCommand/Assets.xcassets/AppIcon.appiconset/AppIcon.png")
+        #expect(FileManager.default.fileExists(atPath: icon.path()))
+    }
+
     @Test("Info.plist has required privacy and ATS keys")
     func infoPlistKeys() throws {
         let info = try RepoPaths.appInfoPlist()
@@ -129,5 +152,8 @@ struct AppConfigTests {
         let ats = try #require(info["NSAppTransportSecurity"] as? [String: Any])
         #expect(ats["NSAllowsLocalNetworking"] as? Bool == true)
         #expect(ats["NSAllowsArbitraryLoads"] == nil)
+
+        // Only standard TLS: skips App Store Connect's export-compliance question.
+        #expect(info["ITSAppUsesNonExemptEncryption"] as? Bool == false)
     }
 }

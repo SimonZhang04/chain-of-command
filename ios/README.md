@@ -70,7 +70,9 @@ put a real file in a new folder instead.
 
 ## Signing & running on a device (`Local.xcconfig`)
 
-Signing settings are not committed. To run on your iPhone:
+The shared team (`9SLN3MCR92`) and bundle ID (`com.chainofcommand.game`) are in
+`Config/Base.xcconfig`; they're what TestFlight builds use. To run on your iPhone
+with your own team:
 
 ```sh
 cp ios/Config/Local.xcconfig.template ios/Config/Local.xcconfig
@@ -81,8 +83,10 @@ Then edit `Local.xcconfig`:
 - `DEVELOPMENT_TEAM`: your Team ID (Xcode → Settings → Accounts).
 - `APP_BUNDLE_IDENTIFIER`: a bundle ID unique to your team (needed for personal teams).
 
-`Local.xcconfig` is gitignored and optionally included by `Debug.xcconfig` and
-`Release.xcconfig`, so it overrides the shared defaults. Select your device in Xcode and press Run.
+`Local.xcconfig` is gitignored and optionally included by `Debug.xcconfig` only, so it
+overrides the shared defaults for Debug builds. Select your device in Xcode and press Run.
+Release builds (archives) ignore it on purpose, so a TestFlight build never picks up one
+developer's team, bundle ID or laptop server.
 
 ## Server URL
 
@@ -92,10 +96,11 @@ The app resolves the WebSocket server URL in this order (`Shared/AppConfig.swift
    to open **Debug Settings**, enter a `ws://` or `wss://` URL, and tap *Save Override*.
    *Reset to Default* clears it. Invalid URLs are rejected.
 2. The `ServerURL` Info.plist value, set at build time from `SERVER_URL` in
-   `Config/Debug.xcconfig` (default `ws://localhost:8080/ws`) or `Config/Release.xcconfig`.
+   `Config/Debug.xcconfig` (default `ws://localhost:8080/ws`) or `Config/Release.xcconfig`
+   (the hosted server, `wss://chain-of-command-g8pw.onrender.com/ws`).
 3. A built-in `ws://localhost:8080/ws` fallback if the Info.plist value is missing or invalid.
 
-To change the default for your own builds, set `SERVER_URL` in `Local.xcconfig`.
+To change the default for your own Debug builds, set `SERVER_URL` in `Local.xcconfig`.
 `//` starts a comment in xcconfig files, so write URLs as:
 
 ```
@@ -115,3 +120,20 @@ Notes:
 
 Debug Settings also has a **Use simulated ranging** toggle (UserDefaults key
 `debug.useSimulatedRanging`). It's a placeholder for now.
+
+## TestFlight
+
+Release builds go to App Store Connect as **Chain of Command** (`com.chainofcommand.game`,
+team `9SLN3MCR92`) and connect to the hosted server on Render.
+
+1. Raise `CURRENT_PROJECT_VERSION` (the build number) in the project: every upload needs
+   a new one. Bump `MARKETING_VERSION` for a new version.
+2. In Xcode, choose **Any iOS Device (arm64)**, then **Product → Archive**.
+3. In the Organizer, **Distribute App → App Store Connect**. Don't pick *TestFlight
+   Internal Only*: those builds can't be used by external testers.
+4. When processing finishes, add the build to a group under the app's **TestFlight** tab.
+   External groups need Beta App Review for the first build of each version.
+
+The app icon is a placeholder: replace
+`ChainOfCommand/Assets.xcassets/AppIcon.appiconset/AppIcon.png` (1024×1024, no
+transparency).

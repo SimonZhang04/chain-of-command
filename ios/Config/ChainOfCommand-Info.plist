@@ -8,6 +8,8 @@
 	<string>Chain of Command uses Ultra Wideband to detect where players are sitting.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Chain of Command connects to a game server on your local network.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
