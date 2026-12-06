@@ -89,13 +89,16 @@ public final class SeatingViewModel {
     public var showsHostControls: Bool { session.isHost }
     public let nonHostCaption = "The host is arranging seats"
 
-    /// "N/M players ready": ready players over connected players.
+    /// "N/M phones ready to measure": connected players whose phone has
+    /// opened the seating screen and sent `seating_ready`, over connected
+    /// players. It's sent before any detection, so it isn't a count of
+    /// distances measured.
     public var readyCountText: String {
         guard let room, let seating else { return "" }
         let connected = room.players.filter(\.connected)
         let ready = Set(seating.readyPlayerIds)
         let readyConnected = connected.filter { ready.contains($0.id) }.count
-        return "\(readyConnected)/\(connected.count) players ready"
+        return "\(readyConnected)/\(connected.count) phones ready to measure"
     }
 
     // MARK: Detect seats (#17)

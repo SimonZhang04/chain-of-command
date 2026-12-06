@@ -520,7 +520,7 @@ Sent only to the player who just created or joined.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `playerId` | string | yes | The recipient's own player ID. |
-| `sessionToken` | string | yes | 32 random bytes, base64url without padding. The key for `resume_session` (§7.11) after a dropped socket. Stable for the player's lifetime in the room. Clients MUST keep it in memory while in the room and MUST NOT display it. |
+| `sessionToken` | string | yes | 32 random bytes, base64url without padding. The key for `resume_session` (§7.11) after a dropped socket. Stable for the player's lifetime in the room. Clients MUST keep it while in the room and MUST NOT display it. They MAY save it on the device to offer Rejoin after the app was closed (the iOS app keeps it with its recent rooms); the server's rules for when it still works (§7.11) are unchanged. |
 | `room` | `RoomState` | yes | The snapshot including the recipient. |
 
 ### 9.2 `room_state`

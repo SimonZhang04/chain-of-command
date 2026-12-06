@@ -14,9 +14,20 @@ extension GameSession {
         asHost: Bool = true,
         playerCount: Int = 4,
         detection: DetectionState? = nil,
-        longNames: Bool = false
+        longNames: Bool = false,
+        recentRoomCodes: [String] = []
     ) -> GameSession {
-        let session = GameSession(makeConnection: { PreviewConnection() }, serverURL: { URL(string: "ws://preview.invalid/ws")! })
+        var recentRooms: RecentRoomsStore?
+        if !recentRoomCodes.isEmpty, let defaults = UserDefaults(suiteName: "preview.recentRooms") {
+            defaults.removePersistentDomain(forName: "preview.recentRooms")
+            let store = RecentRoomsStore(defaults: defaults)
+            for code in recentRoomCodes.reversed() {
+                store.record(code: code, username: "Alice", sessionToken: "preview")
+            }
+            recentRooms = store
+        }
+        let session = GameSession(makeConnection: { PreviewConnection() }, serverURL: { URL(string: "ws://preview.invalid/ws")! },
+                                  recentRooms: recentRooms)
         guard state != .title else { return session }
 
         let names = longNames

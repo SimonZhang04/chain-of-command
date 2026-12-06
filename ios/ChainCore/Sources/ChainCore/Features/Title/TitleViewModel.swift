@@ -48,6 +48,8 @@ public final class TitleViewModel {
     public var usernameMessage: String? { UsernameRules.problem(with: username)?.message }
 
     public var isHosting: Bool { session.pendingRequest == .createRoom }
+    /// The recent room being rejoined, while that request is in flight.
+    public private(set) var rejoiningCode: String?
     public var isJoining: Bool { session.pendingRequest == .joinRoom }
     public var isBusy: Bool { session.pendingRequest != nil }
 
@@ -61,6 +63,31 @@ public final class TitleViewModel {
     public var joinErrorMessage: String? {
         guard let error = session.lastError, error.request == .joinRoom else { return nil }
         return error.message
+    }
+
+    // MARK: Recent rooms
+
+    /// Rooms this phone was in recently (newest first), for Rejoin.
+    public var recentRooms: [RecentRoom] { session.recentRooms?.visibleRooms ?? [] }
+
+    public func isRejoining(_ room: RecentRoom) -> Bool {
+        session.pendingRequest == .rejoinRoom && rejoiningCode == room.code
+    }
+
+    /// Rejoin uses the name saved with that room, so it doesn't need a valid
+    /// name in the field.
+    public var canRejoin: Bool { !isBusy }
+
+    public func rejoin(_ room: RecentRoom) async {
+        guard canRejoin else { return }
+        // Kept after the call returns: the answer arrives later, and
+        // isRejoining also checks the request is still pending.
+        rejoiningCode = room.code
+        await session.rejoin(room)
+    }
+
+    public func forget(_ room: RecentRoom) {
+        session.recentRooms?.remove(code: room.code)
     }
 
     // MARK: Actions

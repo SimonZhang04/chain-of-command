@@ -9,6 +9,9 @@ public final class GameSession {
     /// Requests that show a loading state until the server responds.
     public enum RequestKind: Hashable, Sendable {
         case createRoom, joinRoom, startGame, startDetection
+        /// Rejoin from the title screen's recent rooms: `resume_session`,
+        /// falling back to `join_room` if the seat is gone.
+        case rejoinRoom
     }
 
     /// How the room changed, for `roomChangeHandler`.
@@ -77,6 +80,10 @@ public final class GameSession {
     /// own connect failures (with backoff), so a failed attempt's
     /// `.disconnected` must not start another loop.
     @ObservationIgnored private var reconnectLoopRunning = false
+    /// Rooms joined recently, for Rejoin. `nil` in tests that don't need it.
+    @ObservationIgnored public let recentRooms: RecentRoomsStore?
+    /// The recent room a pending `.rejoinRoom` request is for.
+    @ObservationIgnored private var rejoining: RecentRoom?
 
     /// Waits between reconnect attempts (after an immediate first try). The
     /// last value repeats until the server answers or the player leaves.
@@ -86,8 +93,10 @@ public final class GameSession {
         makeConnection: @escaping @MainActor () -> any ServerConnection,
         serverURL: @escaping @MainActor () -> URL,
         reconnectDelays: [Duration] = GameSession.defaultReconnectDelays,
-        sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+        sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) },
+        recentRooms: RecentRoomsStore? = nil
     ) {
+        self.recentRooms = recentRooms
         self.makeConnection = makeConnection
         self.serverURL = serverURL
         self.reconnectDelays = reconnectDelays.isEmpty ? [.seconds(1)] : reconnectDelays
@@ -115,10 +124,49 @@ public final class GameSession {
     public func swapSeats(_ a: String, _ b: String) async { await send(.swapSeats(.init(playerIdA: a, playerIdB: b))) }
     public func mirrorSeating() async { await send(.mirrorSeating) }
 
+    /// Gets back into a recent room. With a saved session key this resumes
+    /// the old seat (paused games included); if the server says the seat is
+    /// gone, or there's no key, it joins by code as a new player, which only
+    /// works while the room is in the lobby.
+    public func rejoin(_ recent: RecentRoom) async {
+        guard room == nil, pendingRequest == nil else { return }
+        rejoining = recent
+        if let token = recent.sessionToken {
+            await sendRequest(.resumeSession(.init(sessionToken: token)), kind: .rejoinRoom)
+        } else {
+            await sendRequest(.joinRoom(.init(roomCode: recent.code, username: recent.username)), kind: .rejoinRoom)
+        }
+    }
+
+    /// What the Leave confirmation says. Leaving a started game is permanent
+    /// for the leaver and pauses it for everyone else (PROTOCOL.md §7.3).
+    public var leaveConfirmationMessage: String {
+        guard let room else { return "" }
+        guard room.phase == .lobby else {
+            return room.isPaused
+                ? "You won't be able to come back to this game."
+                : "The game will stop for everyone, and you won't be able to come back to it."
+        }
+        guard isHost else { return "You'll leave this room." }
+        guard let next = room.players.first(where: { $0.id != localPlayerId }) else {
+            return "You're the only player, so the room will close."
+        }
+        return "\(next.username) will become the host."
+    }
+
     /// Leaves the room: the server is told, local state is cleared at once,
     /// and anything the old connection sends afterwards is ignored (§7.3).
     /// Also stops any reconnect in progress.
     public func leave() async {
+        if let room {
+            // The session is revoked. A lobby can still be joined again by
+            // code; a started game can't be re-entered at all.
+            if room.phase == .lobby {
+                recentRooms?.forgetSession(code: room.code)
+            } else {
+                recentRooms?.remove(code: room.code)
+            }
+        }
         stopReconnecting()
         if let connection, connectionStatus == .connected { try? await connection.send(.leaveRoom) }
         tearDown()
@@ -180,6 +228,10 @@ public final class GameSession {
             sessionToken = joined.sessionToken
             room = joined.room
             pendingRequest = nil
+            rejoining = nil
+            if let me = joined.room.players.first(where: { $0.id == joined.playerId }) {
+                recentRooms?.record(code: joined.room.code, username: me.username, sessionToken: joined.sessionToken)
+            }
             roomChangeHandler?(.joined)
         case .roomState(let state):
             guard let current = room, state.code == current.code, state.version > current.version else { return }
@@ -191,14 +243,19 @@ public final class GameSession {
             }
             roomChangeHandler?(.updated)
         case .roomClosed(let closed):
+            if let code = room?.code { recentRooms?.remove(code: code) }
             clearRoom()
             lastError = UserFacingError(message: UserFacingError.message(for: closed.reason))
         case .niToken(let token):
             niTokenHandler?(token)
         case .error(let error):
+            if pendingRequest == .rejoinRoom, let recent = rejoining, handleRejoinError(error.code, for: recent) {
+                return
+            }
             if isReconnecting, error.code == .sessionNotFound {
                 // Too late: the seat is gone (lobby grace period ended, or
                 // the room was destroyed). Back to the title.
+                if let code = room?.code { recentRooms?.forgetSession(code: code) }
                 stopReconnecting()
                 clearRoom()
             }
@@ -228,6 +285,27 @@ public final class GameSession {
                 lastError = UserFacingError(message: UserFacingError.connectionLostMessage)
             }
         }
+    }
+
+    /// Updates the recent rooms after a failed rejoin. Returns `true` if it
+    /// handled the error itself (by falling back to joining by code).
+    private func handleRejoinError(_ code: ProtocolErrorCode, for recent: RecentRoom) -> Bool {
+        switch code {
+        case .sessionNotFound where recent.sessionToken != nil:
+            // The seat is gone, but the room may still be in the lobby.
+            recentRooms?.forgetSession(code: recent.code)
+            var fallback = recent
+            fallback.sessionToken = nil
+            rejoining = fallback
+            Task { await self.send(.joinRoom(.init(roomCode: recent.code, username: recent.username))) }
+            return true
+        case .roomNotFound, .gameInProgress, .sessionNotFound:
+            recentRooms?.remove(code: recent.code) // no way back in
+        default:
+            break
+        }
+        rejoining = nil
+        return false
     }
 
     // MARK: Reconnect

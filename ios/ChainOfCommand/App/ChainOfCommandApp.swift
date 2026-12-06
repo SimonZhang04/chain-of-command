@@ -14,7 +14,8 @@ struct ChainOfCommandApp: App {
     init() {
         let session = GameSession(
             makeConnection: { WebSocketServerConnection() },
-            serverURL: { AppBuild.serverURL }
+            serverURL: { AppBuild.serverURL },
+            recentRooms: RecentRoomsStore(defaults: .standard)
         )
         _session = State(initialValue: session)
         _detection = State(initialValue: DetectionCoordinator(session: session) { localPlayerID in

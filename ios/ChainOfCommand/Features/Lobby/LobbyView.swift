@@ -7,7 +7,6 @@ import UIKit
 /// when the phase changes; there's no navigation here.
 struct LobbyView: View {
     @State private var viewModel: LobbyViewModel
-    @State private var isConfirmingLeave = false
     @State private var didCopy = false
     /// Asks for Nearby Interaction while players wait, so iOS's prompt
     /// doesn't land in the middle of seat detection.
@@ -64,25 +63,13 @@ struct LobbyView: View {
         } message: {
             Text("This app does not work without Nearby Interaction.")
         }
-        .confirmationDialog(
-            "Leave the lobby?",
-            isPresented: $isConfirmingLeave,
-            titleVisibility: .visible
-        ) {
-            Button("Leave", role: .destructive) {
-                Task { await viewModel.leave() }
-            }
-        } message: {
-            Text(viewModel.leaveConfirmationMessage)
-        }
     }
 
     private var header: some View {
         HStack {
             Text("Lobby").font(.title2.bold()).accessibilityAddTraits(.isHeader)
             Spacer()
-            Button("Leave", role: .destructive) { isConfirmingLeave = true }
-                .accessibilityIdentifier("lobby.leave")
+            LeaveRoomButton(title: "Leave the lobby?", identifier: "lobby.leave")
         }
         .padding(.horizontal)
         .padding(.top, 8)

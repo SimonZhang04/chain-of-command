@@ -1,8 +1,8 @@
 import ChainCore
 import SwiftUI
 
-/// The first screen: enter a name, then host a game or join one by code (#13).
-/// All logic lives in `TitleViewModel`.
+/// The first screen: enter a name, then host a game or join one by code (#13),
+/// or rejoin a recent room. All logic lives in `TitleViewModel`.
 struct TitleView: View {
     @State private var viewModel: TitleViewModel
     @FocusState private var isUsernameFocused: Bool
@@ -21,6 +21,9 @@ struct TitleView: View {
                 title
                 usernameField
                 buttons
+                if !viewModel.recentRooms.isEmpty {
+                    recentRooms
+                }
             }
             .padding(24)
             .frame(maxWidth: 500)
@@ -73,6 +76,27 @@ struct TitleView: View {
         }
     }
 
+    /// Rooms this phone was in recently. Rejoin gets the old seat back if the
+    /// room still has it (a paused game included), or joins its lobby.
+    private var recentRooms: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Recent rooms").font(.headline)
+            ForEach(viewModel.recentRooms) { room in
+                RecentRoomRow(
+                    room: room,
+                    isRejoining: viewModel.isRejoining(room),
+                    canRejoin: viewModel.canRejoin,
+                    rejoin: {
+                        isUsernameFocused = false
+                        Task { await viewModel.rejoin(room) }
+                    },
+                    forget: { withAnimation { viewModel.forget(room) } }
+                )
+            }
+        }
+        .accessibilityIdentifier("title.recentRooms")
+    }
+
     private var buttons: some View {
         VStack(spacing: 12) {
             Button {
@@ -104,8 +128,51 @@ struct TitleView: View {
     }
 }
 
+/// One recent room: its code, the name used there, and Rejoin.
+private struct RecentRoomRow: View {
+    let room: RecentRoom
+    let isRejoining: Bool
+    let canRejoin: Bool
+    let rejoin: () -> Void
+    let forget: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(room.code)
+                    .font(.title3.monospaced().bold())
+                    .accessibilityLabel("Room \(room.code.map(String.init).joined(separator: " "))")
+                Text("as \(room.username) · \(room.lastJoined, format: .relative(presentation: .named))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(action: rejoin) {
+                HStack(spacing: 6) {
+                    if isRejoining { ProgressView() }
+                    Text("Rejoin")
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(!canRejoin)
+            .accessibilityIdentifier("title.rejoin.\(room.code)")
+        }
+        .padding(12)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .contextMenu {
+            Button("Remove from list", systemImage: "trash", role: .destructive, action: forget)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Remove from list", forget)
+    }
+}
+
 #Preview {
     TitleView(session: .preview(.title))
+}
+
+#Preview("Recent rooms") {
+    TitleView(session: .preview(.title, recentRoomCodes: ["KXQT", "MBRZ"]))
 }
 
 #Preview("Largest text") {
