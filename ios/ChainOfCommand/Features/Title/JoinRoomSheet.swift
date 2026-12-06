@@ -5,11 +5,11 @@ import SwiftUI
 ///
 /// The sheet is exactly as tall as its contents, so with the keyboard up the
 /// Join button sits just above it instead of a half-screen sheet leaving a
-/// gap.
+/// gap. There's no Cancel button: swipe the sheet down (or tap above it) to
+/// close it, which the drag indicator hints at.
 struct JoinRoomSheet: View {
     @Bindable var viewModel: TitleViewModel
     @FocusState private var isCodeFocused: Bool
-    @Environment(\.dismiss) private var dismiss
     /// Height of the header and the form, measured, for the sheet's detent.
     @State private var headerHeight: CGFloat = 56
     @State private var formHeight: CGFloat = 260
@@ -27,21 +27,16 @@ struct JoinRoomSheet: View {
         .onAppear { isCodeFocused = true }
         // Grows when an error line appears; capped by the system at full height.
         .presentationDetents([.height(headerHeight + formHeight)])
-        .presentationDragIndicator(.hidden)
+        .presentationDragIndicator(.visible)
     }
 
-    /// Title and Cancel, laid out like an inline navigation bar.
     private var header: some View {
-        ZStack {
-            Text("Join Game").font(.headline).accessibilityAddTraits(.isHeader)
-            HStack {
-                Button("Cancel") { dismiss() }
-                Spacer()
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 4)
+        Text("Join Game")
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 20) // clears the drag indicator
+            .padding(.bottom, 4)
     }
 
     private var form: some View {
