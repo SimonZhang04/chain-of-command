@@ -2,9 +2,9 @@
 
 #include "Base.xcconfig"
 
-// Placeholder until a production server exists. Release builds ignore the
-// in-app debug override, so this value is what ships.
-SERVER_URL = wss:/$()/localhost:8080/ws
+// The hosted server (Render). Release builds ignore the in-app debug
+// override, so this value is what ships to TestFlight.
+SERVER_URL = wss:/$()/chain-of-command-g8pw.onrender.com/ws
 
 DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
 ENABLE_NS_ASSERTIONS = NO
@@ -13,6 +13,6 @@ SWIFT_OPTIMIZATION_LEVEL = -O
 VALIDATE_PRODUCT = YES
 MTL_ENABLE_DEBUG_INFO = NO
 
-// Optional, gitignored per-developer overrides (team, bundle ID, server URL).
-// See Local.xcconfig.template.
-#include? "Local.xcconfig"
+// No Local.xcconfig here, on purpose: an archive must not pick up one
+// developer's team, bundle ID or laptop server URL. Release builds are the
+// same on every machine and in Xcode Cloud.

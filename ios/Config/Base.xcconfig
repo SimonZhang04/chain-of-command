@@ -1,14 +1,17 @@
 // Base.xcconfig
 // Shared build settings for every configuration of the ChainOfCommand project.
-// Debug.xcconfig / Release.xcconfig include this file, then optionally include
-// Local.xcconfig (gitignored) so contributors can override signing and bundle ID.
+// Debug.xcconfig / Release.xcconfig include this file. Debug then optionally
+// includes Local.xcconfig (gitignored) so contributors can override signing,
+// bundle ID and server URL; Release (archives, TestFlight) never does.
 
 // NOTE: "//" starts a comment in xcconfig files, so URLs must be written as
 // "ws:/$()/host" — the empty $() expansion splits the slashes.
 
-APP_BUNDLE_IDENTIFIER = com.chainofcommand.app
-DEVELOPMENT_TEAM =
+APP_BUNDLE_IDENTIFIER = com.chainofcommand.game
+// The team that owns the App Store Connect app (TestFlight). Not a secret.
+DEVELOPMENT_TEAM = 9SLN3MCR92
 CODE_SIGN_STYLE = Automatic
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 
 IPHONEOS_DEPLOYMENT_TARGET = 17.0
 TARGETED_DEVICE_FAMILY = 1
