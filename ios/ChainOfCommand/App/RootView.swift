@@ -17,6 +17,8 @@ struct RootView: View {
                 }
             }
             .animation(.default, value: session.isReconnecting)
+            // Invite links (https://<host>/join/CODE), via Associated Domains.
+            .onOpenURL { session.handleOpenURL($0) }
             .alert(
                 "Chain of Command",
                 isPresented: Binding(

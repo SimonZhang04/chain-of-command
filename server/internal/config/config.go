@@ -20,7 +20,13 @@ const (
 	EnvDetectionTimeoutMS = "DETECTION_TIMEOUT_MS"
 	EnvReconnectGraceMS   = "RECONNECT_GRACE_MS"
 	EnvLogLevel           = "LOG_LEVEL"
+	EnvAppleAppIDs        = "APPLE_APP_IDS"
+	EnvAppDownloadURL     = "APP_DOWNLOAD_URL"
 )
+
+// DefaultAppleAppID is the TestFlight/App Store build: team 9SLN3MCR92,
+// bundle ID com.chainofcommand.game (ios/Config/Base.xcconfig).
+const DefaultAppleAppID = "9SLN3MCR92.com.chainofcommand.game"
 
 // MaxPlayersLimit is the largest allowed MAX_PLAYERS. The seating solver
 // (#7) is exact (Held-Karp), and its cost doubles with every extra player:
@@ -50,6 +56,23 @@ type Config struct {
 	ReconnectGrace time.Duration
 	// LogLevel is the minimum level written to the logs.
 	LogLevel slog.Level
+	// AppleAppIDs lists the iOS apps ("<TeamID>.<bundle ID>", comma
+	// separated) that invite links (/join/CODE) open. See AppleAppIDList.
+	AppleAppIDs string
+	// AppDownloadURL, if set, is the "Get the app" link on the invite page
+	// for people without the app (e.g. the TestFlight public link).
+	AppDownloadURL string
+}
+
+// AppleAppIDList splits AppleAppIDs into its entries.
+func (c Config) AppleAppIDList() []string {
+	var ids []string
+	for _, id := range strings.Split(c.AppleAppIDs, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // Default returns the configuration used when no variables are set.
@@ -62,6 +85,7 @@ func Default() Config {
 		DetectionTimeout: 5000 * time.Millisecond,
 		ReconnectGrace:   120 * time.Second,
 		LogLevel:         slog.LevelInfo,
+		AppleAppIDs:      DefaultAppleAppID,
 	}
 }
 
@@ -108,6 +132,22 @@ func Load(lookup LookupFunc) (Config, error) {
 		}
 	}
 
+	readString := func(key string, dst *string) {
+		if raw, ok := lookup(key); ok && strings.TrimSpace(raw) != "" {
+			*dst = strings.TrimSpace(raw)
+		}
+	}
+	readString(EnvAppleAppIDs, &cfg.AppleAppIDs)
+	readString(EnvAppDownloadURL, &cfg.AppDownloadURL)
+	for _, id := range cfg.AppleAppIDList() {
+		if !validAppleAppID(id) {
+			errs = append(errs, fmt.Errorf("%s: %q must look like TEAMID.bundle.id", EnvAppleAppIDs, id))
+		}
+	}
+	if cfg.AppDownloadURL != "" && !strings.HasPrefix(cfg.AppDownloadURL, "https://") {
+		errs = append(errs, fmt.Errorf("%s=%q: must be an https:// URL", EnvAppDownloadURL, cfg.AppDownloadURL))
+	}
+
 	// Range validation runs only on values that parsed, so each bad
 	// variable is reported once.
 	if len(errs) == 0 {
@@ -140,6 +180,20 @@ func Load(lookup LookupFunc) (Config, error) {
 	cfg.DetectionTimeout = time.Duration(timeoutMS) * time.Millisecond
 	cfg.ReconnectGrace = time.Duration(graceMS) * time.Millisecond
 	return cfg, nil
+}
+
+// validAppleAppID checks the "<10-character team ID>.<bundle ID>" shape.
+func validAppleAppID(id string) bool {
+	team, bundle, ok := strings.Cut(id, ".")
+	if !ok || len(team) != 10 || bundle == "" || strings.ContainsAny(id, " /") {
+		return false
+	}
+	for _, r := range team {
+		if !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
 }
 
 func parseLogLevel(s string) (slog.Level, error) {

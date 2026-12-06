@@ -15,6 +15,10 @@ DEVELOPMENT_TEAM = ABCDE12345
 // Bundle IDs are unique per team, so a free/personal team usually needs its own.
 APP_BUNDLE_IDENTIFIER = com.yourname.chainofcommand
 
+// Free (personal) teams can't sign the Associated Domains entitlement that
+// invite links use. Uncomment to build without it (links then open the web page).
+// CODE_SIGN_ENTITLEMENTS =
+
 // Optional: bake a different default server into your builds.
 // "//" starts a comment in xcconfig files, hence the "/$()/" trick.
 // SERVER_URL = ws:/$()/192.168.1.20:8080/ws

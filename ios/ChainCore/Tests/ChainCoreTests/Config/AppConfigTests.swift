@@ -25,6 +25,46 @@ struct AppConfigTests {
         #expect(result.source == .debugOverride)
     }
 
+    @Test("Dev switch: Render sets the override to the hosted server, Local clears it")
+    func devServerSwitch() {
+        let info: [String: Any] = ["ServerURL": "ws://localhost:8080/ws", "HostedServerURL": "wss://hosted.example/ws"]
+        #expect(AppConfig.devServer(defaults: defaults, infoDictionary: info) == .local)
+
+        AppConfig.selectDevServer(.hosted, defaults: defaults, infoDictionary: info)
+        #expect(AppConfig.devServer(defaults: defaults, infoDictionary: info) == .hosted)
+        #expect(AppConfig.resolveServerURL(defaults: defaults, infoDictionary: info, isDebugBuild: true).url
+                == URL(string: "wss://hosted.example/ws")!)
+        // Release builds ignore it.
+        #expect(AppConfig.resolveServerURL(defaults: defaults, infoDictionary: info, isDebugBuild: false).url
+                == URL(string: "ws://localhost:8080/ws")!)
+
+        AppConfig.selectDevServer(.local, defaults: defaults, infoDictionary: info)
+        #expect(AppConfig.devServer(defaults: defaults, infoDictionary: info) == .local)
+        #expect(defaults.string(forKey: AppConfig.serverURLOverrideKey) == nil)
+    }
+
+    @Test("Dev switch: a typed-in override shows as custom until replaced; no hosted URL means no Render")
+    func devServerCustom() {
+        let info: [String: Any] = ["HostedServerURL": "wss://hosted.example/ws"]
+        AppConfig.setServerURLOverride("ws://10.0.0.5:8080/ws", defaults: defaults)
+        #expect(AppConfig.devServer(defaults: defaults, infoDictionary: info) == .custom)
+        AppConfig.selectDevServer(.custom, defaults: defaults, infoDictionary: info) // no-op
+        #expect(defaults.string(forKey: AppConfig.serverURLOverrideKey) == "ws://10.0.0.5:8080/ws")
+
+        AppConfig.clearServerURLOverride(defaults: defaults)
+        AppConfig.selectDevServer(.hosted, defaults: defaults, infoDictionary: [:])
+        #expect(AppConfig.hostedServerURL(infoDictionary: [:]) == nil)
+        #expect(AppConfig.devServer(defaults: defaults, infoDictionary: [:]) == .local)
+    }
+
+    @Test("The hosted server URL is in the Info.plist and matches what Release ships")
+    func hostedServerConfig() throws {
+        #expect(try RepoPaths.appInfoPlist()[AppConfig.infoPlistHostedServerURLKey] as? String == "$(HOSTED_SERVER_URL)")
+        let hosted = try #require(try RepoPaths.xcconfigValue("HOSTED_SERVER_URL", in: "Base.xcconfig"))
+        #expect(AppConfig.validatedWebSocketURL(hosted)?.scheme == "wss")
+        #expect(try RepoPaths.xcconfigValue("SERVER_URL", in: "Release.xcconfig") == hosted)
+    }
+
     @Test("Override absent → Info.plist value")
     func overrideAbsent() {
         let result = AppConfig.resolveServerURL(defaults: defaults, infoDictionary: plist, isDebugBuild: true)
@@ -140,6 +180,30 @@ struct AppConfigTests {
         #expect(try RepoPaths.xcconfigValue("ASSETCATALOG_COMPILER_APPICON_NAME", in: "Base.xcconfig") == "AppIcon")
         let icon = RepoPaths.iosDirectory.appending(path: "ChainOfCommand/Assets.xcassets/AppIcon.appiconset/AppIcon.png")
         #expect(FileManager.default.fileExists(atPath: icon.path()))
+    }
+
+    @Test("Invite links: the host, the entitlement, and the server's app ID all agree")
+    func inviteLinkSetup() throws {
+        let host = try #require(try RepoPaths.xcconfigValue("JOIN_LINK_HOST", in: "Base.xcconfig"))
+        #expect(JoinLink(host: host) != nil)
+        // Links point at the server the release app talks to.
+        let serverURL = try #require(try RepoPaths.xcconfigValue("SERVER_URL", in: "Release.xcconfig"))
+        #expect(AppConfig.validatedWebSocketURL(serverURL)?.host() == host)
+
+        #expect(try RepoPaths.appInfoPlist()[JoinLink.infoPlistHostKey] as? String == "$(JOIN_LINK_HOST)")
+        let entitlementsPath = try #require(try RepoPaths.xcconfigValue("CODE_SIGN_ENTITLEMENTS", in: "Base.xcconfig"))
+        let entitlementsData = try Data(contentsOf: RepoPaths.iosDirectory.appending(path: entitlementsPath))
+        let entitlements = try #require(
+            try PropertyListSerialization.propertyList(from: entitlementsData, format: nil) as? [String: Any])
+        #expect(entitlements["com.apple.developer.associated-domains"] as? [String] == ["applinks:$(JOIN_LINK_HOST)"])
+
+        // The server's apple-app-site-association must name this exact app,
+        // or iOS opens the links in Safari instead.
+        let team = try #require(try RepoPaths.xcconfigValue("DEVELOPMENT_TEAM", in: "Base.xcconfig"))
+        let bundle = try #require(try RepoPaths.xcconfigValue("APP_BUNDLE_IDENTIFIER", in: "Base.xcconfig"))
+        let serverConfig = try String(
+            contentsOf: RepoPaths.repoRoot.appending(path: "server/internal/config/config.go"), encoding: .utf8)
+        #expect(serverConfig.contains(#"DefaultAppleAppID = "\#(team).\#(bundle)""#))
     }
 
     @Test("Info.plist has required privacy and ATS keys")

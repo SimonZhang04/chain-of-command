@@ -121,6 +121,25 @@ Notes:
 Debug Settings also has a **Use simulated ranging** toggle (UserDefaults key
 `debug.useSimulatedRanging`). It's a placeholder for now.
 
+## Invite links
+
+The lobby's Share message includes `https://$(JOIN_LINK_HOST)/join/CODE`
+(`JOIN_LINK_HOST` in `Config/Base.xcconfig`, the Render server). With the app
+installed, tapping it opens the app (Associated Domains,
+`Config/ChainOfCommand.entitlements`): on the title screen the Join sheet
+opens with the code filled in, and the player taps Join. Without a name yet,
+the code waits until they tap Join Game. In a different room, the app asks them
+to leave first. Parsing and behaviour live in `JoinLink` and `GameSession.handleOpenURL`.
+
+- The server's `/.well-known/apple-app-site-association` must list this build's
+  `<team>.<bundle ID>` (`APPLE_APP_IDS`, see `server/README.md`). A test checks
+  the server's default matches `Base.xcconfig`.
+- Free personal teams can't sign the Associated Domains entitlement: set
+  `CODE_SIGN_ENTITLEMENTS =` (empty) in `Local.xcconfig`. Links then open the
+  web page instead.
+- Test on a device by tapping a link in Notes or Messages. Pasting it into
+  Safari's address bar opens the web page; that's how iOS treats typed URLs.
+
 ## TestFlight
 
 Release builds go to App Store Connect as **Chain of Command** (`com.chainofcommand.game`,

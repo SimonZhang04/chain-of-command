@@ -48,6 +48,16 @@ public final class TitleViewModel {
     public var usernameMessage: String? { UsernameRules.problem(with: username)?.message }
 
     public var isHosting: Bool { session.pendingRequest == .createRoom }
+    /// A room code from an invite link, waiting for the player to enter a
+    /// name (the Join sheet opens with it once they tap Join Game).
+    public private(set) var invitedCode: String?
+
+    /// Shown under the name field while an invite waits for a name.
+    public var inviteHint: String? {
+        guard let invitedCode, !isJoinSheetPresented else { return nil }
+        return "Enter your name, then tap Join Game to join \(invitedCode)."
+    }
+
     /// The recent room being rejoined, while that request is in flight.
     public private(set) var rejoiningCode: String?
     public var isJoining: Bool { session.pendingRequest == .joinRoom }
@@ -98,9 +108,20 @@ public final class TitleViewModel {
         await session.host(username: name)
     }
 
+    /// Picks up an invite link's code from the session. With a valid name the
+    /// Join sheet opens with the code filled in (the player still taps Join,
+    /// so a stray link can't put them in a room); otherwise it waits.
+    public func consumeInvite() {
+        guard let code = session.pendingInviteCode else { return }
+        session.pendingInviteCode = nil
+        invitedCode = code
+        if canStart { openJoinSheet() }
+    }
+
     public func openJoinSheet() {
         guard canStart else { return }
-        joinCode = ""
+        joinCode = invitedCode ?? ""
+        invitedCode = nil
         session.lastError = nil
         isJoinSheetPresented = true
     }

@@ -84,6 +84,11 @@ public final class GameSession {
     @ObservationIgnored public let recentRooms: RecentRoomsStore?
     /// The recent room a pending `.rejoinRoom` request is for.
     @ObservationIgnored private var rejoining: RecentRoom?
+    /// How invite links are built and read. `nil` turns invite links off.
+    @ObservationIgnored public let joinLink: JoinLink?
+    /// A room code from an invite link that the title screen hasn't picked
+    /// up yet. The title screen clears it once it has.
+    public var pendingInviteCode: String?
 
     /// Waits between reconnect attempts (after an immediate first try). The
     /// last value repeats until the server answers or the player leaves.
@@ -94,9 +99,11 @@ public final class GameSession {
         serverURL: @escaping @MainActor () -> URL,
         reconnectDelays: [Duration] = GameSession.defaultReconnectDelays,
         sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) },
-        recentRooms: RecentRoomsStore? = nil
+        recentRooms: RecentRoomsStore? = nil,
+        joinLink: JoinLink? = nil
     ) {
         self.recentRooms = recentRooms
+        self.joinLink = joinLink
         self.makeConnection = makeConnection
         self.serverURL = serverURL
         self.reconnectDelays = reconnectDelays.isEmpty ? [.seconds(1)] : reconnectDelays
@@ -136,6 +143,22 @@ public final class GameSession {
         } else {
             await sendRequest(.joinRoom(.init(roomCode: recent.code, username: recent.username)), kind: .rejoinRoom)
         }
+    }
+
+    /// Handles a URL the app was opened with. An invite link to another room
+    /// while already in one asks the player to leave first; one for the room
+    /// they're in does nothing. Returns whether it was an invite link.
+    @discardableResult
+    public func handleOpenURL(_ url: URL) -> Bool {
+        guard let code = joinLink?.code(from: url) else { return false }
+        if let room {
+            if room.code != code {
+                lastError = UserFacingError(message: "You're already in room \(room.code). Leave it first to join \(code).")
+            }
+        } else {
+            pendingInviteCode = code
+        }
+        return true
     }
 
     /// What the Leave confirmation says. Leaving a started game is permanent
