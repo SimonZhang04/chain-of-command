@@ -66,12 +66,7 @@ public final class LobbyViewModel {
 
     /// The confirmation shown before leaving. In the lobby the host role
     /// passes to the earliest-joined remaining player (PROTOCOL.md §7.3).
-    public var leaveConfirmationMessage: String {
-        guard session.isHost else { return "You'll leave this room." }
-        let others = players.filter { !$0.isYou }
-        guard let next = others.first else { return "You're the only player, so the room will close." }
-        return "\(next.username) will become the host."
-    }
+    public var leaveConfirmationMessage: String { session.leaveConfirmationMessage }
 
     public func leave() async {
         await session.leave()

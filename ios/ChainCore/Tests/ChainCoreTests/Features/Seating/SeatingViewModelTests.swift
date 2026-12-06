@@ -24,7 +24,7 @@ struct SeatingViewModelTests {
 
     @Test("Banner text for each detection status", arguments: [
         (DetectionState(status: .pending, attemptId: 0, windowMs: 2000), false, "Waiting for the host to detect seats"),
-        (DetectionState(status: .pending, attemptId: 0, windowMs: 2000), true, "1/3 players ready"),
+        (DetectionState(status: .pending, attemptId: 0, windowMs: 2000), true, "1/3 phones ready to measure"),
         (DetectionState(status: .detecting, attemptId: 1, windowMs: 2000), false, "Detecting positions… keep phones on the table"),
         (DetectionState(status: .complete, attemptId: 1, windowMs: 2000, missingPairs: 0), false, "Positions detected"),
         (DetectionState(status: .complete, attemptId: 1, windowMs: 2000, missingPairs: 2), false,
@@ -52,7 +52,7 @@ struct SeatingViewModelTests {
     @Test("Ready count counts only connected players")
     func readyCount() {
         let vm = SeatingViewModel(session: session(players: Self.players(4, disconnected: [3]), ready: ["p0", "p3"], me: "p0"))
-        #expect(vm.readyCountText == "1/3 players ready")
+        #expect(vm.readyCountText == "1/3 phones ready to measure")
     }
 
     @Test("Seats follow order (slots), flagging you, the host and disconnected players")
@@ -104,7 +104,7 @@ struct SeatingViewModelTests {
         let host = SeatingViewModel(session: session(players: Self.players(4), ready: ["p0"], me: "p0"))
         #expect(host.detectButtonTitle == "Detect seats")
         #expect(host.canDetectSeats) // only 1/4 ready, still allowed
-        #expect(host.readyCountText == "1/4 players ready")
+        #expect(host.readyCountText == "1/4 phones ready to measure")
 
         let guest = SeatingViewModel(session: session(players: Self.players(4), me: "p1"))
         #expect(!guest.canDetectSeats)
