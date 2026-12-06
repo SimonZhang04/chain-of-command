@@ -14,4 +14,6 @@ services:
       - DETECTION_TIMEOUT_MS
       - RECONNECT_GRACE_MS
       - LOG_LEVEL
+      - APPLE_APP_IDS
+      - APP_DOWNLOAD_URL
     restart: unless-stopped

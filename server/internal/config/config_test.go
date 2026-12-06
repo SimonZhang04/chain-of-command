@@ -27,6 +27,7 @@ func TestLoadDefaults(t *testing.T) {
 		DetectionTimeout: 5 * time.Second,
 		ReconnectGrace:   2 * time.Minute,
 		LogLevel:         slog.LevelInfo,
+		AppleAppIDs:      "9SLN3MCR92.com.chainofcommand.game",
 	}
 	if cfg != want {
 		t.Errorf("defaults = %+v, want %+v", cfg, want)
@@ -87,6 +88,18 @@ func TestLoadOverrides(t *testing.T) {
 				t.Errorf("Port = %d", c.Port)
 			}
 		}},
+		{"app links", map[string]string{
+			"APPLE_APP_IDS":    " 9SLN3MCR92.com.chainofcommand.game, ABCDE12345.com.example.dev ,",
+			"APP_DOWNLOAD_URL": "https://testflight.apple.com/join/abc",
+		}, func(t *testing.T, c Config) {
+			ids := c.AppleAppIDList()
+			if len(ids) != 2 || ids[0] != "9SLN3MCR92.com.chainofcommand.game" || ids[1] != "ABCDE12345.com.example.dev" {
+				t.Errorf("AppleAppIDList = %q", ids)
+			}
+			if c.AppDownloadURL != "https://testflight.apple.com/join/abc" {
+				t.Errorf("AppDownloadURL = %q", c.AppDownloadURL)
+			}
+		}},
 		{"empty uses default", map[string]string{"PORT": "", "LOG_LEVEL": ""}, func(t *testing.T, c Config) {
 			if c.Port != 8080 || c.LogLevel != slog.LevelInfo {
 				t.Errorf("Port/LogLevel = %d/%v", c.Port, c.LogLevel)
@@ -111,6 +124,9 @@ func TestLoadValidation(t *testing.T) {
 		wantVar string // the error must name this variable
 	}{
 		{"port not a number", map[string]string{"PORT": "abc"}, "PORT"},
+		{"app ID without team", map[string]string{"APPLE_APP_IDS": "com.chainofcommand.game"}, "APPLE_APP_IDS"},
+		{"app ID bad team", map[string]string{"APPLE_APP_IDS": "9sln3mcr92.com.chainofcommand.game"}, "APPLE_APP_IDS"},
+		{"download URL not https", map[string]string{"APP_DOWNLOAD_URL": "http://example.com"}, "APP_DOWNLOAD_URL"},
 		{"port zero", map[string]string{"PORT": "0"}, "PORT"},
 		{"port too large", map[string]string{"PORT": "65536"}, "PORT"},
 		{"min players zero", map[string]string{"MIN_PLAYERS": "0"}, "MIN_PLAYERS"},

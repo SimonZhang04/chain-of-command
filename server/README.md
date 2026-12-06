@@ -51,11 +51,29 @@ message naming the variable.
 | `DETECTION_TIMEOUT_MS` | `5000` | > `DETECTION_WINDOW_MS`. Hard deadline for a detection attempt. |
 | `RECONNECT_GRACE_MS` | `120000` | > 0. How long a player whose socket dropped keeps their lobby seat (and how long a room with nobody connected survives) before the server gives up. They come back with `resume_session`. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. `debug` also puts Gin in debug mode. |
+| `APPLE_APP_IDS` | `9SLN3MCR92.com.chainofcommand.game` | Comma-separated `<TeamID>.<bundle ID>` values that invite links (`/join/CODE`) open, served in `/.well-known/apple-app-site-association`. Must match the iOS build's team and bundle ID. |
+| `APP_DOWNLOAD_URL` | (unset) | Optional `https://` "Get the app" link on the invite page for people without the app, e.g. the TestFlight public link. |
 
 With Docker Compose, set them in your shell or in a `.env` file next to
 `docker-compose.yml` (git-ignored), for example `LOG_LEVEL=debug`.
 
 Logs are JSON lines on stdout. Every request is logged except `GET /healthz`.
+
+## Invite links
+
+The lobby's Share button sends `https://<server>/join/CODE`. On an iPhone with
+the app, iOS opens the link in the app (a universal link), which fills in the
+code on the Join sheet. iOS checks this against
+`/.well-known/apple-app-site-association`, served from `APPLE_APP_IDS`;
+Apple's CDN fetches and caches it, so a change can take a while to reach
+phones. Anyone else gets a small page at `/join/CODE` with the code and the
+optional `APP_DOWNLOAD_URL` button. The page doesn't check whether the room
+exists.
+
+```sh
+curl localhost:8080/.well-known/apple-app-site-association
+curl localhost:8080/join/KXQT
+```
 
 ## Bots
 

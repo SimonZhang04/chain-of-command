@@ -5,6 +5,7 @@ import SwiftUI
 /// or rejoin a recent room. All logic lives in `TitleViewModel`.
 struct TitleView: View {
     @State private var viewModel: TitleViewModel
+    @Environment(GameSession.self) private var session
     @FocusState private var isUsernameFocused: Bool
     #if DEBUG
     @State private var isShowingDebugSettings = false
@@ -33,6 +34,11 @@ struct TitleView: View {
         // Joining succeeded (or the session changed screen): close the sheet
         // so its inline error handling doesn't outlive this screen.
         .onDisappear { viewModel.isJoinSheetPresented = false }
+        // An invite link opened the app (or arrived while on this screen).
+        .onChange(of: session.pendingInviteCode, initial: true) { _, code in
+            if code != nil { viewModel.consumeInvite() }
+            if viewModel.invitedCode != nil, !viewModel.canStart { isUsernameFocused = true }
+        }
         .sheet(isPresented: $viewModel.isJoinSheetPresented) {
             JoinRoomSheet(viewModel: viewModel)
         }
@@ -67,6 +73,12 @@ struct TitleView: View {
                 .focused($isUsernameFocused)
                 .accessibilityLabel("Your name")
                 .accessibilityIdentifier("title.username")
+            if let hint = viewModel.inviteHint {
+                Label(hint, systemImage: "envelope.open")
+                    .font(.footnote.bold())
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityIdentifier("title.inviteHint")
+            }
             if let message = viewModel.usernameMessage {
                 Text(message)
                     .font(.footnote)
@@ -167,15 +179,16 @@ private struct RecentRoomRow: View {
     }
 }
 
-#Preview {
-    TitleView(session: .preview(.title))
+@MainActor
+private func titlePreview(_ session: GameSession) -> some View {
+    TitleView(session: session).environment(session)
 }
 
-#Preview("Recent rooms") {
-    TitleView(session: .preview(.title, recentRoomCodes: ["KXQT", "MBRZ"]))
-}
+#Preview { titlePreview(.preview(.title)) }
+
+#Preview("Recent rooms") { titlePreview(.preview(.title, recentRoomCodes: ["KXQT", "MBRZ"])) }
 
 #Preview("Largest text") {
-    TitleView(session: .preview(.title))
+    titlePreview(.preview(.title))
         .dynamicTypeSize(.accessibility5)
 }

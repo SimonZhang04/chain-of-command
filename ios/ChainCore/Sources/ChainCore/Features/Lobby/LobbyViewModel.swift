@@ -24,7 +24,13 @@ public final class LobbyViewModel {
     // MARK: Room
 
     public var code: String { room?.code ?? "" }
-    public var shareMessage: String { "Join my Chain of Command game: \(code)" }
+    /// What Share sends: the code, plus an invite link that opens the app
+    /// straight to the Join sheet (when links are configured).
+    public var shareMessage: String {
+        let text = "Join my Chain of Command game: \(code)"
+        guard let link = session.joinLink, !code.isEmpty else { return text }
+        return "\(text)\n\(link.url(for: code).absoluteString)"
+    }
 
     /// Players in join order (the server's order).
     public var players: [PlayerRow] {

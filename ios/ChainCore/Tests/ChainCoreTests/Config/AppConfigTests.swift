@@ -142,6 +142,30 @@ struct AppConfigTests {
         #expect(FileManager.default.fileExists(atPath: icon.path()))
     }
 
+    @Test("Invite links: the host, the entitlement, and the server's app ID all agree")
+    func inviteLinkSetup() throws {
+        let host = try #require(try RepoPaths.xcconfigValue("JOIN_LINK_HOST", in: "Base.xcconfig"))
+        #expect(JoinLink(host: host) != nil)
+        // Links point at the server the release app talks to.
+        let serverURL = try #require(try RepoPaths.xcconfigValue("SERVER_URL", in: "Release.xcconfig"))
+        #expect(AppConfig.validatedWebSocketURL(serverURL)?.host() == host)
+
+        #expect(try RepoPaths.appInfoPlist()[JoinLink.infoPlistHostKey] as? String == "$(JOIN_LINK_HOST)")
+        let entitlementsPath = try #require(try RepoPaths.xcconfigValue("CODE_SIGN_ENTITLEMENTS", in: "Base.xcconfig"))
+        let entitlementsData = try Data(contentsOf: RepoPaths.iosDirectory.appending(path: entitlementsPath))
+        let entitlements = try #require(
+            try PropertyListSerialization.propertyList(from: entitlementsData, format: nil) as? [String: Any])
+        #expect(entitlements["com.apple.developer.associated-domains"] as? [String] == ["applinks:$(JOIN_LINK_HOST)"])
+
+        // The server's apple-app-site-association must name this exact app,
+        // or iOS opens the links in Safari instead.
+        let team = try #require(try RepoPaths.xcconfigValue("DEVELOPMENT_TEAM", in: "Base.xcconfig"))
+        let bundle = try #require(try RepoPaths.xcconfigValue("APP_BUNDLE_IDENTIFIER", in: "Base.xcconfig"))
+        let serverConfig = try String(
+            contentsOf: RepoPaths.repoRoot.appending(path: "server/internal/config/config.go"), encoding: .utf8)
+        #expect(serverConfig.contains(#"DefaultAppleAppID = "\#(team).\#(bundle)""#))
+    }
+
     @Test("Info.plist has required privacy and ATS keys")
     func infoPlistKeys() throws {
         let info = try RepoPaths.appInfoPlist()

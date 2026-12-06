@@ -13,6 +13,7 @@ import (
 
 	"github.com/SimonZhang04/chain-of-command/server/internal/config"
 	"github.com/SimonZhang04/chain-of-command/server/internal/httpserver"
+	"github.com/SimonZhang04/chain-of-command/server/internal/joinlink"
 	"github.com/SimonZhang04/chain-of-command/server/internal/logging"
 	"github.com/SimonZhang04/chain-of-command/server/internal/room"
 	"github.com/SimonZhang04/chain-of-command/server/internal/ws"
@@ -40,6 +41,8 @@ func run() error {
 		slog.Int64("detection_timeout_ms", cfg.DetectionTimeout.Milliseconds()),
 		slog.Int64("reconnect_grace_ms", cfg.ReconnectGrace.Milliseconds()),
 		slog.String("log_level", cfg.LogLevel.String()),
+		slog.Any("apple_app_ids", cfg.AppleAppIDList()),
+		slog.Bool("app_download_url_set", cfg.AppDownloadURL != ""),
 	)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -59,6 +62,7 @@ func run() error {
 	}, logger)
 	wsServer := ws.NewServer(rooms, ws.Options{Logger: logger})
 	wsServer.Register(router)
+	joinlink.Register(router, joinlink.Options{AppIDs: cfg.AppleAppIDList(), DownloadURL: cfg.AppDownloadURL})
 
 	err = httpserver.Serve(ctx, ln, router, logger)
 
