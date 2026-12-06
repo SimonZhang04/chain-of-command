@@ -25,6 +25,46 @@ struct AppConfigTests {
         #expect(result.source == .debugOverride)
     }
 
+    @Test("Dev switch: Render sets the override to the hosted server, Local clears it")
+    func devServerSwitch() {
+        let info: [String: Any] = ["ServerURL": "ws://localhost:8080/ws", "HostedServerURL": "wss://hosted.example/ws"]
+        #expect(AppConfig.devServer(defaults: defaults, infoDictionary: info) == .local)
+
+        AppConfig.selectDevServer(.hosted, defaults: defaults, infoDictionary: info)
+        #expect(AppConfig.devServer(defaults: defaults, infoDictionary: info) == .hosted)
+        #expect(AppConfig.resolveServerURL(defaults: defaults, infoDictionary: info, isDebugBuild: true).url
+                == URL(string: "wss://hosted.example/ws")!)
+        // Release builds ignore it.
+        #expect(AppConfig.resolveServerURL(defaults: defaults, infoDictionary: info, isDebugBuild: false).url
+                == URL(string: "ws://localhost:8080/ws")!)
+
+        AppConfig.selectDevServer(.local, defaults: defaults, infoDictionary: info)
+        #expect(AppConfig.devServer(defaults: defaults, infoDictionary: info) == .local)
+        #expect(defaults.string(forKey: AppConfig.serverURLOverrideKey) == nil)
+    }
+
+    @Test("Dev switch: a typed-in override shows as custom until replaced; no hosted URL means no Render")
+    func devServerCustom() {
+        let info: [String: Any] = ["HostedServerURL": "wss://hosted.example/ws"]
+        AppConfig.setServerURLOverride("ws://10.0.0.5:8080/ws", defaults: defaults)
+        #expect(AppConfig.devServer(defaults: defaults, infoDictionary: info) == .custom)
+        AppConfig.selectDevServer(.custom, defaults: defaults, infoDictionary: info) // no-op
+        #expect(defaults.string(forKey: AppConfig.serverURLOverrideKey) == "ws://10.0.0.5:8080/ws")
+
+        AppConfig.clearServerURLOverride(defaults: defaults)
+        AppConfig.selectDevServer(.hosted, defaults: defaults, infoDictionary: [:])
+        #expect(AppConfig.hostedServerURL(infoDictionary: [:]) == nil)
+        #expect(AppConfig.devServer(defaults: defaults, infoDictionary: [:]) == .local)
+    }
+
+    @Test("The hosted server URL is in the Info.plist and matches what Release ships")
+    func hostedServerConfig() throws {
+        #expect(try RepoPaths.appInfoPlist()[AppConfig.infoPlistHostedServerURLKey] as? String == "$(HOSTED_SERVER_URL)")
+        let hosted = try #require(try RepoPaths.xcconfigValue("HOSTED_SERVER_URL", in: "Base.xcconfig"))
+        #expect(AppConfig.validatedWebSocketURL(hosted)?.scheme == "wss")
+        #expect(try RepoPaths.xcconfigValue("SERVER_URL", in: "Release.xcconfig") == hosted)
+    }
+
     @Test("Override absent → Info.plist value")
     func overrideAbsent() {
         let result = AppConfig.resolveServerURL(defaults: defaults, infoDictionary: plist, isDebugBuild: true)

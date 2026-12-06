@@ -13,6 +13,10 @@ DEVELOPMENT_TEAM = 9SLN3MCR92
 CODE_SIGN_STYLE = Automatic
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 
+// The hosted server (Render). Release builds use it as SERVER_URL; Debug
+// builds can switch to it from the home screen's dev switch.
+HOSTED_SERVER_URL = wss:/$()/chain-of-command-g8pw.onrender.com/ws
+
 // Invite links (https://JOIN_LINK_HOST/join/CODE) open the app via Associated
 // Domains. The host must serve /.well-known/apple-app-site-association (the
 // game server does). Free personal teams can't use Associated Domains: set

@@ -81,4 +81,53 @@ public enum AppConfig {
     public static func clearServerURLOverride(defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: serverURLOverrideKey)
     }
+
+    // MARK: Dev server switch (Debug builds)
+
+    /// Info.plist key holding the hosted (Render) server URL, from the
+    /// `HOSTED_SERVER_URL` build setting. Present in every build so Debug
+    /// builds can switch to it.
+    public static let infoPlistHostedServerURLKey = "HostedServerURL"
+
+    /// The hosted server, if the build has a valid one.
+    public static func hostedServerURL(infoDictionary: [String: Any]? = Bundle.main.infoDictionary) -> URL? {
+        validatedWebSocketURL(infoDictionary?[infoPlistHostedServerURLKey] as? String)
+    }
+
+    /// Which server a Debug build uses, for the home screen's dev switch.
+    public enum DevServer: Equatable, Sendable {
+        /// The build's own default (`SERVER_URL`: this Mac for Debug builds).
+        case local
+        /// The hosted server (Render).
+        case hosted
+        /// Some other override, typed in Debug Settings.
+        case custom
+    }
+
+    public static func devServer(
+        defaults: UserDefaults = .standard,
+        infoDictionary: [String: Any]? = Bundle.main.infoDictionary
+    ) -> DevServer {
+        guard let override = validatedWebSocketURL(defaults.string(forKey: serverURLOverrideKey)) else { return .local }
+        return override == hostedServerURL(infoDictionary: infoDictionary) ? .hosted : .custom
+    }
+
+    /// Switches a Debug build to the local or hosted server (by setting or
+    /// clearing the override). `.custom` does nothing: set it in Debug Settings.
+    public static func selectDevServer(
+        _ server: DevServer,
+        defaults: UserDefaults = .standard,
+        infoDictionary: [String: Any]? = Bundle.main.infoDictionary
+    ) {
+        switch server {
+        case .local:
+            clearServerURLOverride(defaults: defaults)
+        case .hosted:
+            if let hosted = hostedServerURL(infoDictionary: infoDictionary) {
+                defaults.set(hosted.absoluteString, forKey: serverURLOverrideKey)
+            }
+        case .custom:
+            break
+        }
+    }
 }

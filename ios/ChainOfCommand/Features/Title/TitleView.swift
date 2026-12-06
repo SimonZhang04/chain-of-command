@@ -9,6 +9,8 @@ struct TitleView: View {
     @FocusState private var isUsernameFocused: Bool
     #if DEBUG
     @State private var isShowingDebugSettings = false
+    /// Re-reads the dev server switch after Debug Settings closes.
+    @State private var devSwitchRefresh = 0
     #endif
 
     init(session: GameSession) {
@@ -25,6 +27,10 @@ struct TitleView: View {
                 if !viewModel.recentRooms.isEmpty {
                     recentRooms
                 }
+                #if DEBUG
+                DevServerSwitch(isDisabled: viewModel.isBusy)
+                    .id(devSwitchRefresh)
+                #endif
             }
             .padding(24)
             .frame(maxWidth: 500)
@@ -43,7 +49,7 @@ struct TitleView: View {
             JoinRoomSheet(viewModel: viewModel)
         }
         #if DEBUG
-        .sheet(isPresented: $isShowingDebugSettings) { DebugSettingsView() }
+        .sheet(isPresented: $isShowingDebugSettings, onDismiss: { devSwitchRefresh += 1 }) { DebugSettingsView() }
         #endif
     }
 
