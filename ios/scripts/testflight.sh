@@ -1,33 +1,36 @@
 #!/usr/bin/env bash
-# Archives the app (Release) and uploads it to App Store Connect for TestFlight.
+# Archives the app (Release), uploads it to App Store Connect for TestFlight,
+# and bumps the version and build number in the project.
 #
-#   ios/scripts/testflight.sh                 # test, archive, upload
-#   ios/scripts/testflight.sh --no-upload     # build the .ipa only, to check it
-#   ios/scripts/testflight.sh --build 42      # pick the build number yourself
-#   ios/scripts/testflight.sh --skip-tests    # skip the ChainCore tests
+#   ios/scripts/testflight.sh               # minor release: 0.1.0 -> 0.1.1
+#   ios/scripts/testflight.sh --major       # major release: 0.1.0 -> 0.2.0
+#   ios/scripts/testflight.sh --no-upload   # build the .ipa only; changes nothing
+#   ios/scripts/testflight.sh --skip-tests  # skip the ChainCore tests
+#
+# The build number goes up by one every upload (3 -> 4). After a successful
+# upload the new version and build number are written to project.pbxproj:
+# commit that, so the next upload starts from them.
 #
 # Needs Xcode signed in to an Apple ID on team 9SLN3MCR92 (Xcode > Settings >
 # Accounts); signing and the upload use that account. Release builds ignore
 # Local.xcconfig, so the build always uses com.chainofcommand.game and the
 # Render server.
-#
-# The build number defaults to the current time (YYYYMMDDHHMM): every upload
-# needs a higher one, and this never needs a commit or collides between
-# teammates. The version (MARKETING_VERSION) comes from the project.
 set -euo pipefail
 
 IOS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+PROJECT_FILE="ChainOfCommand.xcodeproj/project.pbxproj"
 TEAM_ID="9SLN3MCR92"
-BUILD_NUMBER="$(date +%Y%m%d%H%M)"
+RELEASE="minor"
 UPLOAD=1
 RUN_TESTS=1
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --build) BUILD_NUMBER="${2:?--build needs a number}"; shift 2 ;;
+    --major) RELEASE="major"; shift ;;
+    --minor) RELEASE="minor"; shift ;;
     --no-upload) UPLOAD=0; shift ;;
     --skip-tests) RUN_TESTS=0; shift ;;
-    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -35,10 +38,24 @@ done
 cd "$IOS_DIR"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 COMMIT="$(git rev-parse --short HEAD)"
-VERSION="$(xcodebuild -project ChainOfCommand.xcodeproj -scheme ChainOfCommand -configuration Release \
-  -showBuildSettings 2>/dev/null | awk -F' = ' '/ MARKETING_VERSION = /{print $2; exit}')"
 
-echo "Chain of Command ${VERSION} (${BUILD_NUMBER}) from ${BRANCH} @ ${COMMIT}"
+# Current values: the app target's (every configuration has the same ones).
+OLD_VERSION="$(awk -F' = |;' '/MARKETING_VERSION = /{print $2; exit}' "$PROJECT_FILE")"
+OLD_BUILD="$(awk -F' = |;' '/CURRENT_PROJECT_VERSION = /{print $2; exit}' "$PROJECT_FILE")"
+if [[ ! "$OLD_BUILD" =~ ^[0-9]+$ ]] || [[ ! "$OLD_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+  echo "Couldn't read the version (${OLD_VERSION}) or build number (${OLD_BUILD}) from ${PROJECT_FILE}." >&2
+  exit 1
+fi
+# (The version check runs last so BASH_REMATCH holds its parts.)
+MAJOR="${BASH_REMATCH[1]}" MINOR="${BASH_REMATCH[2]}" PATCH="${BASH_REMATCH[3]}"
+if [[ $RELEASE == major ]]; then
+  VERSION="${MAJOR}.$((MINOR + 1)).0"
+else
+  VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
+fi
+BUILD_NUMBER=$((OLD_BUILD + 1))
+
+echo "Chain of Command ${OLD_VERSION} (${OLD_BUILD}) -> ${VERSION} (${BUILD_NUMBER}), ${RELEASE} release, from ${BRANCH} @ ${COMMIT}"
 
 # What gets built is the working tree, so say so if it isn't what's committed.
 if [[ -n "$(git status --porcelain -- .)" ]]; then
@@ -58,7 +75,7 @@ if [[ $RUN_TESTS == 1 ]]; then
   swift test --package-path ChainCore >/dev/null
 fi
 
-WORK_DIR="${TMPDIR:-/tmp}/coc-testflight-${BUILD_NUMBER}"
+WORK_DIR="${TMPDIR:-/tmp}/coc-testflight-${VERSION}-${BUILD_NUMBER}"
 ARCHIVE="${WORK_DIR}/ChainOfCommand.xcarchive"
 mkdir -p "$WORK_DIR"
 
@@ -67,7 +84,7 @@ xcodebuild archive \
   -project ChainOfCommand.xcodeproj -scheme ChainOfCommand -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
   -allowProvisioningUpdates \
-  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" >"${WORK_DIR}/archive.log" 2>&1 \
+  MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" >"${WORK_DIR}/archive.log" 2>&1 \
   || { tail -30 "${WORK_DIR}/archive.log"; echo "Archive failed." >&2; exit 1; }
 
 # app-store-connect (not "TestFlight Internal Only"), so external groups can use it.
@@ -94,7 +111,13 @@ xcodebuild -exportArchive \
   || { tail -30 "${WORK_DIR}/export.log"; echo "Export failed." >&2; exit 1; }
 
 if [[ $UPLOAD == 1 ]]; then
-  echo "Uploaded ${VERSION} (${BUILD_NUMBER})."
+  # Uploaded: this version and build number are used up, so record them.
+  sed -i '' -E \
+    -e "s/MARKETING_VERSION = ${OLD_VERSION//./\\.};/MARKETING_VERSION = ${VERSION};/" \
+    -e "s/CURRENT_PROJECT_VERSION = ${OLD_BUILD};/CURRENT_PROJECT_VERSION = ${BUILD_NUMBER};/" \
+    "$PROJECT_FILE"
+  echo "Uploaded ${VERSION} (${BUILD_NUMBER}), and set it in ${PROJECT_FILE}. Commit that:"
+  echo "  git commit -m \"Release ${VERSION} (${BUILD_NUMBER})\" -- ios/${PROJECT_FILE}"
   echo "App Store Connect processes it for a few minutes, then add it to a group under"
   echo "TestFlight. External groups need Beta App Review for the first build of a version."
 else

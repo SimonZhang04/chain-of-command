@@ -147,16 +147,18 @@ Release builds go to App Store Connect as **Chain of Command** (`com.chainofcomm
 team `9SLN3MCR92`) and connect to the hosted server on Render.
 
 ```sh
-ios/scripts/testflight.sh               # run the tests, archive, and upload
-ios/scripts/testflight.sh --no-upload   # build the .ipa only, to check it
+ios/scripts/testflight.sh               # minor release: 0.1.0 -> 0.1.1
+ios/scripts/testflight.sh --major       # major release: 0.1.0 -> 0.2.0
+ios/scripts/testflight.sh --no-upload   # build the .ipa only, to check it; changes nothing
 ```
 
-The script needs Xcode signed in with an Apple ID on team `9SLN3MCR92` (**Xcode →
-Settings → Accounts**). It builds the working tree, warns if that has uncommitted changes
-or isn't `main`, and asks before uploading. The build number is the current time
-(`YYYYMMDDHHMM`), so it always goes up without a commit; pass `--build N` to choose one.
-Bump `MARKETING_VERSION` in the project for a new version. Uploads use the
-*App Store Connect* method, not *TestFlight Internal Only*, so external testers can get them.
+Every upload bumps the version as above and raises the build number by one (3 → 4). The
+script needs Xcode signed in with an Apple ID on team `9SLN3MCR92` (**Xcode → Settings →
+Accounts**). It builds the working tree, warns if that has uncommitted changes or isn't
+`main`, runs the ChainCore tests, and asks before uploading. After a successful upload it
+writes the new version and build number into `project.pbxproj`; commit that, or the next
+upload reuses them and App Store Connect rejects it. Uploads use the *App Store Connect*
+method, not *TestFlight Internal Only*, so external testers can get them.
 
 When processing finishes (a few minutes), add the build to a group under the app's
 **TestFlight** tab. External groups need Beta App Review for the first build of each version.
