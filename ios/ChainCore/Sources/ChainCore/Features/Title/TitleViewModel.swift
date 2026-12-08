@@ -25,14 +25,20 @@ public final class TitleViewModel {
     public var isJoinSheetPresented = false {
         didSet {
             if isJoinSheetPresented {
-                session.inlineErrorRequests.insert(.joinRoom)
+                session.inlineErrorRequests.formUnion(Self.joinRequests)
             } else {
                 joinSheetAsksForName = false
-                session.inlineErrorRequests.remove(.joinRoom)
-                if session.lastError?.request == .joinRoom { session.lastError = nil }
+                session.inlineErrorRequests.subtract(Self.joinRequests)
+                if let request = session.lastError?.request, Self.joinRequests.contains(request) {
+                    session.lastError = nil
+                }
             }
         }
     }
+
+    /// Joining by code is a `.joinRoom`, or a `.rejoinRoom` when this phone
+    /// still holds a seat in that room (see `join()`).
+    private static let joinRequests: Set<GameSession.RequestKind> = [.joinRoom, .rejoinRoom]
 
     @ObservationIgnored private let session: GameSession
     @ObservationIgnored private let defaults: UserDefaults
@@ -55,7 +61,9 @@ public final class TitleViewModel {
 
     /// The recent room being rejoined, while that request is in flight.
     public private(set) var rejoiningCode: String?
-    public var isJoining: Bool { session.pendingRequest == .joinRoom }
+    public var isJoining: Bool {
+        session.pendingRequest == .joinRoom || (session.pendingRequest == .rejoinRoom && rejoiningCode == joinCode)
+    }
     public var isBusy: Bool { session.pendingRequest != nil }
 
     /// Host Game and Join Game are enabled only for a valid name and when idle.
@@ -66,7 +74,8 @@ public final class TitleViewModel {
 
     /// A server error for the join request, shown in the sheet.
     public var joinErrorMessage: String? {
-        guard let error = session.lastError, error.request == .joinRoom else { return nil }
+        guard let error = session.lastError, let request = error.request, Self.joinRequests.contains(request)
+        else { return nil }
         return error.message
     }
 
@@ -128,11 +137,20 @@ public final class TitleViewModel {
         isJoinSheetPresented = true
     }
 
+    /// Joins the room in `joinCode`. If this phone still has a session key
+    /// for that room (the app was closed or reinstalled while in it), it
+    /// takes that seat back instead: joining by name would fail, because the
+    /// server holds the old seat under the same name for a while.
     public func join() async {
         guard canSubmitJoin else { return }
         let name = rememberName()
         session.lastError = nil
-        await session.join(code: joinCode, username: name)
+        if let held = recentRooms.first(where: { $0.code == joinCode && $0.sessionToken != nil }) {
+            rejoiningCode = held.code
+            await session.rejoin(held)
+        } else {
+            await session.join(code: joinCode, username: name)
+        }
     }
 
     /// Clears a shown join error as soon as the player edits the code again.
