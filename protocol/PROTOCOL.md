@@ -727,3 +727,48 @@ sequenceDiagram
 - Milestone 2+ phases, `RoomState` sections and message types are added
   according to the extension rules in architecture §5 and §3 above.
   Private per-player data MUST NOT go in `RoomState`.
+
+## 12. HTTP endpoints
+
+Plain HTTP(S) on the same host and port as the WebSocket (`wss://host/ws` →
+`https://host/...`). Not part of the WebSocket contract, so no fixtures.
+
+### 12.1 `GET /healthz`
+
+`200 {"status":"ok"}`. The app calls it when the home screen appears, so a
+sleeping server (Render's free tier) starts before the player hosts or joins.
+
+### 12.2 `POST /rooms/open`
+
+Which of the caller's recent rooms it can still get into, for the home
+screen's room list.
+
+Request:
+
+```json
+{"rooms": [{"code": "KXQT", "sessionToken": "…"}, {"code": "MBRZ"}]}
+```
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `rooms` | array | yes | At most 20 entries. |
+| `rooms[].code` | string | yes | A room code, any case. Invalid codes are skipped. |
+| `rooms[].sessionToken` | string | no | The caller's `sessionToken` for that room, if it still has one. |
+
+Response `200`:
+
+```json
+{"open": ["KXQT"]}
+```
+
+`open` lists, in request order and without duplicates, the codes whose room
+exists and either:
+
+- the `sessionToken` still resumes a seat in it (any phase, a paused game
+  included), or
+- it is in the `lobby` phase and not full, so `join_room` would succeed (a
+  username clash aside).
+
+It only answers about codes in the request, so it can't be used to discover
+rooms. A malformed body, more than 20 entries or a body over 8 KiB gets
+`400 {"error":"bad_request"}`.

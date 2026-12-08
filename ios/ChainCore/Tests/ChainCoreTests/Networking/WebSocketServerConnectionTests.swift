@@ -90,9 +90,9 @@ struct WebSocketServerConnectionTests {
         await waitUntil { await transport.isClosed }
     }
 
-    @Test("Default connect timeout is 10 s")
+    @Test("Default connect timeout covers a cold start (75 s)")
     func defaultConnectTimeout() {
-        #expect(WebSocketServerConnection.defaultConnectTimeout == .seconds(10))
+        #expect(WebSocketServerConnection.defaultConnectTimeout == .seconds(75))
     }
 
     private func roomClosed(_ reason: String) -> String {

@@ -55,10 +55,11 @@ extension ServerConnection {
 public final class WebSocketServerConnection: ServerConnection {
     /// PROTOCOL.md §1: clients SHOULD ping every 20 s.
     public static let defaultPingInterval: Duration = .seconds(20)
-    /// How long `connect` waits for the server before giving up. Without it,
-    /// an unreachable server left the app spinning for over a minute (found
-    /// on a device on a network that couldn't reach the server).
-    public static let defaultConnectTimeout: Duration = .seconds(10)
+    /// How long `connect` waits for the server before giving up. Long enough
+    /// for a sleeping server to start (Render's free tier takes 30-60 s after
+    /// 15 minutes idle); the title screen says so and offers Cancel after a
+    /// few seconds, so an unreachable server isn't a silent spinner.
+    public static let defaultConnectTimeout: Duration = .seconds(75)
 
     public let messages: AsyncStream<ServerMessage>
     public let state: AsyncStream<ConnectionState>

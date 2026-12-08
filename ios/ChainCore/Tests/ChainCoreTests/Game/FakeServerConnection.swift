@@ -14,6 +14,9 @@ final class FakeServerConnection: ServerConnection {
     private(set) var connectedURL: URL?
     private(set) var disconnectCount = 0
     var connectError: (any Error)?
+    /// When true, `connect` waits until ``finishConnect()`` (a slow server).
+    var holdsConnect = false
+    private var heldConnect: CheckedContinuation<Void, Never>?
 
     var sentMessages: [ClientMessage] { sent.map(\.message) }
 
@@ -24,6 +27,9 @@ final class FakeServerConnection: ServerConnection {
 
     func connect(to url: URL) async throws {
         stateContinuation.yield(.connecting)
+        if holdsConnect {
+            await withCheckedContinuation { heldConnect = $0 }
+        }
         if let connectError {
             stateContinuation.yield(.disconnected(connectError))
             throw connectError
@@ -44,6 +50,13 @@ final class FakeServerConnection: ServerConnection {
     }
 
     // MARK: Test controls
+
+    /// Lets a held `connect` finish.
+    func finishConnect() {
+        heldConnect?.resume()
+        heldConnect = nil
+    }
+    var isHoldingConnect: Bool { heldConnect != nil }
 
     func deliver(_ message: ServerMessage) { messageContinuation.yield(message) }
     func drop(_ error: any Error) {

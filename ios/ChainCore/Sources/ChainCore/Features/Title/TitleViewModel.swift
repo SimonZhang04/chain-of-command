@@ -40,12 +40,21 @@ public final class TitleViewModel {
     /// still holds a seat in that room (see `join()`).
     private static let joinRequests: Set<GameSession.RequestKind> = [.joinRoom, .rejoinRoom]
 
+    /// Asks the server which of these recent rooms are open (see
+    /// `OpenRoomsCheck`). Returns their codes.
+    public typealias CheckOpenRooms = @MainActor ([RecentRoom]) async throws -> Set<String>
+
     @ObservationIgnored private let session: GameSession
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let checkOpenRooms: CheckOpenRooms?
+    /// The open codes from the last check; nil until one has answered.
+    private var openCodes: Set<String>?
 
-    public init(session: GameSession, defaults: UserDefaults = .standard) {
+    /// Without `checkOpenRooms` (previews, tests), every recent room shows.
+    public init(session: GameSession, defaults: UserDefaults = .standard, checkOpenRooms: CheckOpenRooms? = nil) {
         self.session = session
         self.defaults = defaults
+        self.checkOpenRooms = checkOpenRooms
         username = defaults.string(forKey: Self.lastUsernameKey) ?? ""
     }
 
@@ -66,6 +75,17 @@ public final class TitleViewModel {
     }
     public var isBusy: Bool { session.pendingRequest != nil }
 
+    /// Host, join or rejoin is still waiting for the server to answer, e.g.
+    /// while it starts up. The view shows "Waking up the server…" once this
+    /// has lasted a few seconds.
+    public var isWaitingForServer: Bool { session.isWaitingForConnection }
+
+    /// Cancel on the "Waking up the server…" notice.
+    public func cancelWaitingForServer() {
+        session.cancelPendingRequest()
+        rejoiningCode = nil
+    }
+
     /// Host Game and Join Game are enabled only for a valid name and when idle.
     public var canStart: Bool { UsernameRules.isValid(username) && !isBusy }
 
@@ -81,8 +101,31 @@ public final class TitleViewModel {
 
     // MARK: Recent rooms
 
-    /// Rooms this phone was in recently (newest first), for Rejoin.
-    public var recentRooms: [RecentRoom] { session.recentRooms?.visibleRooms ?? [] }
+    /// Rooms this phone was in recently (newest first) that it can still get
+    /// into, for Rejoin. Empty until the server has said which are open: a
+    /// room that's gone, started without us, or full isn't listed.
+    public var recentRooms: [RecentRoom] {
+        let all = session.recentRooms?.visibleRooms ?? []
+        guard checkOpenRooms != nil else { return all }
+        guard let openCodes else { return [] }
+        return all.filter { openCodes.contains($0.code) }
+    }
+
+    /// Asks the server which recent rooms are open. If it can't be reached,
+    /// every recent room shows (Rejoin then reports any that are gone).
+    public func refreshOpenRooms() async {
+        guard let checkOpenRooms else { return }
+        let all = session.recentRooms?.visibleRooms ?? []
+        guard !all.isEmpty else {
+            openCodes = []
+            return
+        }
+        do {
+            openCodes = try await checkOpenRooms(all)
+        } catch {
+            if openCodes == nil { openCodes = Set(all.map(\.code)) }
+        }
+    }
 
     public func isRejoining(_ room: RecentRoom) -> Bool {
         session.pendingRequest == .rejoinRoom && rejoiningCode == room.code

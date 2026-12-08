@@ -87,6 +87,8 @@ struct JoinRoomSheet: View {
             .controlSize(.large)
             .disabled(!viewModel.canSubmitJoin)
             .accessibilityIdentifier("join.submit")
+
+            ServerWakingNotice(viewModel: viewModel)
         }
         .padding(.horizontal, 24)
         .padding(.top, 12)

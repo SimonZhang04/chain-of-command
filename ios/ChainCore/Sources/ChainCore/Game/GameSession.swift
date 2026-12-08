@@ -67,6 +67,9 @@ public final class GameSession {
     @ObservationIgnored private var connection: (any ServerConnection)?
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
     @ObservationIgnored private var connecting: Task<Bool, Never>?
+    /// Bumped by ``cancelPendingRequest()``, so a request whose connect
+    /// finishes after being cancelled does nothing.
+    @ObservationIgnored private var cancelCount = 0
     @ObservationIgnored private var nextRequestNumber = 1
     @ObservationIgnored private let reconnectDelays: [Duration]
     @ObservationIgnored private let sleep: @MainActor (Duration) async -> Void
@@ -377,12 +380,32 @@ public final class GameSession {
         }
     }
 
+    /// Whether a host, join or rejoin is waiting for the server to answer the
+    /// connection, for example while a sleeping server starts up (up to about
+    /// a minute on Render's free tier).
+    public var isWaitingForConnection: Bool {
+        pendingRequest != nil && room == nil && connectionStatus == .connecting
+    }
+
+    /// Gives up on a host, join or rejoin that's still in flight before a room
+    /// arrives: closes the socket and clears the request, with no error shown.
+    public func cancelPendingRequest() {
+        guard pendingRequest != nil, room == nil else { return }
+        cancelCount += 1
+        pendingRequest = nil
+        rejoining = nil
+        dropConnection()
+    }
+
     // MARK: Internals
 
     private func sendRequest(_ message: ClientMessage, kind: RequestKind) async {
         lastError = nil
         pendingRequest = kind
-        guard await ensureConnected() else {
+        let cancelsBefore = cancelCount
+        let connected = await ensureConnected()
+        guard cancelCount == cancelsBefore else { return } // cancelled meanwhile
+        guard connected else {
             pendingRequest = nil
             lastError = UserFacingError(message: UserFacingError.cannotConnectMessage, request: kind)
             return
@@ -419,7 +442,8 @@ public final class GameSession {
         }
         connecting = attempt
         let connected = await attempt.value
-        connecting = nil
+        // A cancel may have dropped this attempt and a new one started.
+        if connecting == attempt { connecting = nil }
         return connected
     }
 
