@@ -159,8 +159,9 @@ builds of the same version usually go out without one, so only bump it for a rea
 script needs Xcode signed in with an Apple ID on team `9SLN3MCR92` (**Xcode → Settings →
 Accounts**). It builds the working tree, warns if that has uncommitted changes or isn't
 `main`, runs the ChainCore tests, and asks before uploading. After a successful upload it
-writes the new version and build number into `project.pbxproj`; commit that, or the next
-upload reuses them and App Store Connect rejects it. Uploads use the *App Store Connect*
+writes the new version and build number into `project.pbxproj` and, when run on `main`,
+offers to commit and push that as "Release 0.1.0 (4)". That commit has to reach `main`, or
+the next upload reuses the numbers and App Store Connect rejects it. Uploads use the *App Store Connect*
 method, not *TestFlight Internal Only*, so external testers can get them.
 
 When processing finishes (a few minutes), add the build to a group under the app's
