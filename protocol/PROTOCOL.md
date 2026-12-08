@@ -115,7 +115,7 @@ only on `order`.
 | `windowMs` | int | yes | Sampling window clients MUST use for the attempt. |
 | `missingPairs` | int | no | Present only when `status == "complete"`: the number of unordered player pairs with no measurement in either direction. |
 | `failureReason` | string | no | Present only when `status == "failed"`: `"insufficient_data"` \| `"solver_error"`. Open enum. |
-| `reports` | `[DetectionReport]` | no | Present only when `status` is `"complete"` or `"failed"`: the `ranging_report` each player sent for attempt `attemptId`, sorted by `playerId`. Players who didn't report are absent. Diagnostic only (the debug screen's pair distances); clients MUST NOT depend on it for game logic. |
+| `reports` | `[DetectionReport]` | no | Present only when `status` is `"complete"` or `"failed"`: the `ranging_report` each player sent for attempt `attemptId`, sorted by `playerId`. Players who didn't report are absent. Diagnostic only (the debug screen's pair distances, and naming the phones behind a failed attempt); clients MUST NOT depend on it for game logic. |
 
 Status meanings:
 

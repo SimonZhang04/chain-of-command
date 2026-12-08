@@ -49,6 +49,46 @@ struct SeatingViewModelTests {
         #expect(solver.banner?.text.contains("Something went wrong") == true)
     }
 
+    @Test("Not enough data: names phones that couldn't measure and phones that didn't respond")
+    func failedBannerNamesPhones() {
+        let reports = [
+            DetectionReport(playerId: "p0", supported: true, measurements: []),
+            DetectionReport(playerId: "p1", supported: false, measurements: []),
+            DetectionReport(playerId: "p3", supported: false, measurements: []),
+        ]
+        let vm = SeatingViewModel(session: session(
+            players: Self.players(5),
+            detection: .init(status: .failed, attemptId: 2, windowMs: 2000,
+                             failureReason: .insufficientData, reports: reports),
+            me: "p3"))
+        #expect(vm.banner?.text == "Couldn't detect positions. "
+                + "Couldn't measure: Player 1 and you. Check that Nearby Interaction is on in Settings → Chain of Command. "
+                + "No response from: Player 2 and Player 4. Keep the app open on this screen. Then try again.")
+    }
+
+    @Test("Not enough data with only one kind of problem mentions just that one")
+    func failedBannerOneProblem() {
+        let reports = ["p0", "p1"].map { DetectionReport(playerId: $0, supported: true, measurements: []) }
+        let vm = SeatingViewModel(session: session(
+            players: Self.players(3),
+            detection: .init(status: .failed, attemptId: 2, windowMs: 2000,
+                             failureReason: .insufficientData, reports: reports),
+            me: "p0"))
+        #expect(vm.banner?.text == "Couldn't detect positions. "
+                + "No response from: Player 2. Keep the app open on this screen. Then try again.")
+    }
+
+    @Test("Not enough data with every phone reporting keeps the general advice")
+    func failedBannerEveryoneReported() {
+        let reports = ["p0", "p1"].map { DetectionReport(playerId: $0, supported: true, measurements: []) }
+        let vm = SeatingViewModel(session: session(
+            players: Self.players(2),
+            detection: .init(status: .failed, attemptId: 2, windowMs: 2000,
+                             failureReason: .insufficientData, reports: reports),
+            me: "p0"))
+        #expect(vm.banner?.text.hasPrefix("Couldn't detect positions. Not enough phones") == true)
+    }
+
     @Test("Ready count counts only connected players")
     func readyCount() {
         let vm = SeatingViewModel(session: session(players: Self.players(4, disconnected: [3]), ready: ["p0", "p3"], me: "p0"))

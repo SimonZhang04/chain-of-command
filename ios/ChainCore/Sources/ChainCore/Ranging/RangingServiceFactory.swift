@@ -8,12 +8,13 @@ public enum RangingServiceFactory {
         case nearbyInteraction
     }
 
-    /// Simulated in the iOS Simulator (no UWB) or when the Debug toggle
-    /// "Use simulated ranging" is on; NearbyInteraction otherwise. Like the
-    /// server URL override, the toggle is ignored in Release builds.
-    public static func backend(defaults: UserDefaults = .standard, isSimulator: Bool, isDebugBuild: Bool) -> Backend {
+    /// Simulated in the iOS Simulator (no UWB) or when the debug toggle
+    /// "Use simulated ranging" is on; NearbyInteraction otherwise. The toggle
+    /// only counts where debug tools are (Debug and TestFlight builds), not in
+    /// an App Store build.
+    public static func backend(defaults: UserDefaults = .standard, isSimulator: Bool, debugToolsEnabled: Bool) -> Backend {
         if isSimulator { return .simulated }
-        if isDebugBuild, defaults.bool(forKey: AppConfig.useSimulatedRangingKey) { return .simulated }
+        if debugToolsEnabled, defaults.bool(forKey: AppConfig.useSimulatedRangingKey) { return .simulated }
         return .nearbyInteraction
     }
 }

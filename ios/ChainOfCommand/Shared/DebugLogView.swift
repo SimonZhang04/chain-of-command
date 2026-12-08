@@ -2,7 +2,7 @@ import ChainCore
 import OSLog
 import SwiftUI
 
-/// Debug-only sheet for diagnosing a playtest on the phone itself:
+/// Debug sheet (Debug and TestFlight builds, see `DebugTools`) for diagnosing a playtest on the phone itself:
 /// - **Distances**: every pair of players and what each side measured in the
 ///   last finished detection attempt (`DetectionState.reports`).
 /// - **Logs**: this app's own log entries (subsystem `com.chainofcommand.app`)

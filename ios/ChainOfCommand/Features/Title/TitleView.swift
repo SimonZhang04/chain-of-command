@@ -7,8 +7,8 @@ struct TitleView: View {
     @State private var viewModel: TitleViewModel
     @Environment(GameSession.self) private var session
     @FocusState private var isUsernameFocused: Bool
-    #if DEBUG
     @State private var isShowingDebugSettings = false
+    #if DEBUG
     /// Re-reads the dev server switch after Debug Settings closes.
     @State private var devSwitchRefresh = 0
     #endif
@@ -49,8 +49,12 @@ struct TitleView: View {
         .sheet(isPresented: $viewModel.isJoinSheetPresented) {
             JoinRoomSheet(viewModel: viewModel)
         }
+        .sheet(isPresented: $isShowingDebugSettings, onDismiss: refreshDevSwitch) { DebugSettingsView() }
+    }
+
+    private func refreshDevSwitch() {
         #if DEBUG
-        .sheet(isPresented: $isShowingDebugSettings, onDismiss: { devSwitchRefresh += 1 }) { DebugSettingsView() }
+        devSwitchRefresh += 1
         #endif
     }
 
@@ -61,10 +65,9 @@ struct TitleView: View {
             .padding(.top, 48)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("root.title")
-            #if DEBUG
-            .onLongPressGesture { isShowingDebugSettings = true }
-            .accessibilityHint("Long-press to open debug settings")
-            #endif
+            // Debug and TestFlight builds only (see `DebugTools`).
+            .onLongPressGesture { if DebugTools.shared.isEnabled { isShowingDebugSettings = true } }
+            .accessibilityHint(DebugTools.shared.isEnabled ? "Long-press to open debug settings" : "")
     }
 
     private var usernameField: some View {

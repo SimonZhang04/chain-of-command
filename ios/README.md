@@ -118,8 +118,18 @@ Notes:
   seat detection needs it. If it was denied, the lobby is blocked by
   an alert whose only button opens Settings, until the permission is turned on.
 
-Debug Settings also has a **Use simulated ranging** toggle (UserDefaults key
-`debug.useSimulatedRanging`). It's a placeholder for now.
+## Debug tools
+
+Debug builds and TestFlight installs have debug tools; App Store installs don't. The app
+checks for a TestFlight install at launch (`DebugTools` in `Shared/AppBuild.swift`).
+
+- **Debug logs:** the 🐞 button in the seating screen's header. *Distances* shows what
+  each pair of phones measured in the last detection attempt; *Logs* shows the app's log.
+- **Debug Settings:** long-press the "Chain of Command" title. It has a **Use simulated
+  ranging** toggle (UserDefaults key `debug.useSimulatedRanging`), which fakes distances
+  instead of using Nearby Interaction, from the next detection attempt.
+- **Debug builds only:** the server URL override in Debug Settings and the "Server: Local"
+  switch on the home screen. TestFlight builds always use the hosted server.
 
 ## Invite links
 

@@ -34,6 +34,7 @@ struct ChainOfCommandApp: App {
                 .onChange(of: session.screen.keepsScreenAwake, initial: true) { _, awake in
                     UIApplication.shared.isIdleTimerDisabled = awake
                 }
+                .task { await DebugTools.shared.detectTestFlight() }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
