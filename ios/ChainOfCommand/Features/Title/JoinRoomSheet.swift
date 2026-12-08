@@ -7,9 +7,13 @@ import SwiftUI
 /// Join button sits just above it instead of a half-screen sheet leaving a
 /// gap. There's no Cancel button: swipe the sheet down (or tap above it) to
 /// close it, which the drag indicator hints at.
+///
+/// Opened by an invite link before the player has a name, it comes with the
+/// code filled in and asks for the name first.
 struct JoinRoomSheet: View {
     @Bindable var viewModel: TitleViewModel
-    @FocusState private var isCodeFocused: Bool
+    private enum Field { case name, code }
+    @FocusState private var focus: Field?
     /// Height of the header and the form, measured, for the sheet's detent.
     @State private var headerHeight: CGFloat = 56
     @State private var formHeight: CGFloat = 260
@@ -24,7 +28,7 @@ struct JoinRoomSheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .onAppear { isCodeFocused = true }
+        .onAppear { focus = viewModel.joinSheetAsksForName ? .name : .code }
         // Grows when an error line appears; capped by the system at full height.
         .presentationDetents([.height(headerHeight + formHeight)])
         .presentationDragIndicator(.visible)
@@ -41,8 +45,14 @@ struct JoinRoomSheet: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Enter the 4-letter code shown on the host's phone.")
-                .foregroundStyle(.secondary)
+            if viewModel.joinSheetAsksForName {
+                Text("You're invited to join this game. Enter your name to join.")
+                    .foregroundStyle(.secondary)
+                nameField
+            } else {
+                Text("Enter the 4-letter code shown on the host's phone.")
+                    .foregroundStyle(.secondary)
+            }
 
             TextField("CODE", text: $viewModel.joinCode)
                 .font(.largeTitle.monospaced())
@@ -52,7 +62,7 @@ struct JoinRoomSheet: View {
                 .autocorrectionDisabled()
                 .keyboardType(.asciiCapable)
                 .submitLabel(.join)
-                .focused($isCodeFocused)
+                .focused($focus, equals: .code)
                 .onChange(of: viewModel.joinCode) { viewModel.joinCodeEdited() }
                 .onSubmit { Task { await viewModel.join() } }
                 .accessibilityLabel("Room code")
@@ -81,6 +91,28 @@ struct JoinRoomSheet: View {
         .padding(.horizontal, 24)
         .padding(.top, 12)
         .padding(.bottom, 16)
+    }
+
+    /// Same rules and saved name as the Title screen's field.
+    private var nameField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField("Your name", text: $viewModel.username)
+                .textFieldStyle(.roundedBorder)
+                .textContentType(.nickname)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .submitLabel(.join)
+                .focused($focus, equals: .name)
+                .onSubmit { Task { await viewModel.join() } }
+                .accessibilityLabel("Your name")
+                .accessibilityIdentifier("join.username")
+            if let message = viewModel.usernameMessage {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("join.usernameMessage")
+            }
+        }
     }
 }
 

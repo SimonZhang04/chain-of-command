@@ -27,6 +27,7 @@ public final class TitleViewModel {
             if isJoinSheetPresented {
                 session.inlineErrorRequests.insert(.joinRoom)
             } else {
+                joinSheetAsksForName = false
                 session.inlineErrorRequests.remove(.joinRoom)
                 if session.lastError?.request == .joinRoom { session.lastError = nil }
             }
@@ -48,15 +49,9 @@ public final class TitleViewModel {
     public var usernameMessage: String? { UsernameRules.problem(with: username)?.message }
 
     public var isHosting: Bool { session.pendingRequest == .createRoom }
-    /// A room code from an invite link, waiting for the player to enter a
-    /// name (the Join sheet opens with it once they tap Join Game).
-    public private(set) var invitedCode: String?
-
-    /// Shown under the name field while an invite waits for a name.
-    public var inviteHint: String? {
-        guard let invitedCode, !isJoinSheetPresented else { return nil }
-        return "Enter your name, then tap Join Game to join \(invitedCode)."
-    }
+    /// The Join sheet also asks for a name: it was opened by an invite link
+    /// before the player had a valid name.
+    public private(set) var joinSheetAsksForName = false
 
     /// The recent room being rejoined, while that request is in flight.
     public private(set) var rejoiningCode: String?
@@ -108,29 +103,27 @@ public final class TitleViewModel {
         await session.host(username: name)
     }
 
-    /// Picks up an invite link's code from the session and joins that room
-    /// straight away, with the saved name. Without a valid name it waits:
-    /// the player enters one and taps Join Game.
+    /// Picks up an invite link's code from the session. With a valid name it
+    /// joins that room straight away, with no sheet (an error, like "No room
+    /// with that code", shows as the usual alert). Without one it opens the
+    /// Join sheet with the code filled in and a name field to fill.
     public func consumeInvite() async {
         guard let code = session.pendingInviteCode else { return }
         session.pendingInviteCode = nil
-        invitedCode = code
-        if canStart { await joinGameTapped() }
+        joinCode = code
+        session.lastError = nil
+        if UsernameRules.isValid(username) {
+            await join()
+        } else {
+            joinSheetAsksForName = true
+            isJoinSheetPresented = true
+        }
     }
 
-    /// The Join Game button. With an invite waiting it joins that room
-    /// directly (the sheet opens to show progress and any error, like "No
-    /// room with that code"); otherwise it opens the sheet to type a code.
-    public func joinGameTapped() async {
-        let hadInvite = invitedCode != nil
-        openJoinSheet()
-        if hadInvite, isJoinSheetPresented { await join() }
-    }
-
+    /// The Join Game button: opens the sheet to type a code.
     public func openJoinSheet() {
         guard canStart else { return }
-        joinCode = invitedCode ?? ""
-        invitedCode = nil
+        joinCode = ""
         session.lastError = nil
         isJoinSheetPresented = true
     }

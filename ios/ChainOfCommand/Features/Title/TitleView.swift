@@ -42,8 +42,9 @@ struct TitleView: View {
         .onDisappear { viewModel.isJoinSheetPresented = false }
         // An invite link opened the app (or arrived while on this screen).
         .onChange(of: session.pendingInviteCode, initial: true) { _, code in
-            if code != nil { Task { await viewModel.consumeInvite() } }
-            if viewModel.invitedCode != nil, !viewModel.canStart { isUsernameFocused = true }
+            guard code != nil else { return }
+            isUsernameFocused = false
+            Task { await viewModel.consumeInvite() }
         }
         .sheet(isPresented: $viewModel.isJoinSheetPresented) {
             JoinRoomSheet(viewModel: viewModel)
@@ -79,12 +80,6 @@ struct TitleView: View {
                 .focused($isUsernameFocused)
                 .accessibilityLabel("Your name")
                 .accessibilityIdentifier("title.username")
-            if let hint = viewModel.inviteHint {
-                Label(hint, systemImage: "envelope.open")
-                    .font(.footnote.bold())
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityIdentifier("title.inviteHint")
-            }
             if let message = viewModel.usernameMessage {
                 Text(message)
                     .font(.footnote)
@@ -134,7 +129,7 @@ struct TitleView: View {
 
             Button {
                 isUsernameFocused = false
-                Task { await viewModel.joinGameTapped() }
+                viewModel.openJoinSheet()
             } label: {
                 Text("Join Game").frame(maxWidth: .infinity)
             }
