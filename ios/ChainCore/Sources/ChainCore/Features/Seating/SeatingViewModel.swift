@@ -176,45 +176,43 @@ public final class SeatingViewModel {
             }
             return Banner(style: .success, text: "Positions detected")
         case .failed:
-            return Banner(style: .failure, text: "Couldn't detect positions. " + failureText(detection))
+            return Banner(style: .failure, text: failureText(detection))
         case .unknown:
             return Banner(style: .info, text: "Seat detection status unavailable")
         }
     }
 
-    /// Why an attempt failed. For "not enough data" it names the phones
-    /// behind it, from the attempt's reports (PROTOCOL.md §4.4.1): a phone
-    /// that reported `supported: false` couldn't range, which on the UWB
-    /// iPhones this game needs almost always means Nearby Interaction is off
-    /// for the app; a phone with no report didn't answer in time (left the
-    /// screen, locked, or disconnected). The reports only shape this message,
-    /// never game logic.
+    /// The failed banner. For "not enough data" it lists the phones behind
+    /// it, from the attempt's reports (PROTOCOL.md §4.4.1), one per line:
+    ///
+    ///     Failed to measure
+    ///     • Bob: Nearby Interaction not turned on
+    ///     • Andy: app backgrounded
+    ///
+    /// A phone that reported `supported: false` couldn't range; on the UWB
+    /// iPhones this game needs, that's almost always Nearby Interaction being
+    /// off for the app. A connected phone with no report didn't answer in time,
+    /// usually because the app wasn't open. The reports only shape this
+    /// message, never game logic.
     func failureText(_ detection: DetectionState) -> String {
+        let general = "Couldn't detect positions. " + Self.failureText(detection.failureReason)
         guard detection.failureReason == .insufficientData, let reports = detection.reports,
-              let order = seating?.order else { return Self.failureText(detection.failureReason) }
-        let byID = Dictionary(reports.map { ($0.playerId, $0) }, uniquingKeysWith: { a, _ in a })
-        let couldNotMeasure = order.filter { byID[$0]?.supported == false }
-        let noResponse = order.filter { byID[$0] == nil }
-        guard !couldNotMeasure.isEmpty || !noResponse.isEmpty else { return Self.failureText(detection.failureReason) }
-
-        var parts: [String] = []
-        if !couldNotMeasure.isEmpty {
-            parts.append("Couldn't measure: \(names(couldNotMeasure)). "
-                         + "Check that Nearby Interaction is on in Settings → Chain of Command.")
+              let room, let order = seating?.order else { return general }
+        let reportsByID = Dictionary(reports.map { ($0.playerId, $0) }, uniquingKeysWith: { a, _ in a })
+        let playersByID = Dictionary(room.players.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let lines: [String] = order.compactMap { id in
+            let reason: String
+            if let report = reportsByID[id] {
+                guard !report.supported else { return nil }
+                reason = "Nearby Interaction not turned on"
+            } else {
+                reason = playersByID[id]?.connected == false ? "disconnected" : "app backgrounded"
+            }
+            let name = id == session.localPlayerId ? "You" : (playersByID[id]?.username ?? "Unknown")
+            return "• \(name): \(reason)"
         }
-        if !noResponse.isEmpty {
-            parts.append("No response from: \(names(noResponse)). Keep the app open on this screen.")
-        }
-        parts.append("Then try again.")
-        return parts.joined(separator: " ")
-    }
-
-    /// "Bob", "Bob and you", "Bob, Carol and Dave", in seat order.
-    private func names(_ ids: [String]) -> String {
-        let byID = Dictionary((room?.players ?? []).map { ($0.id, $0.username) }, uniquingKeysWith: { a, _ in a })
-        let names = ids.map { $0 == session.localPlayerId ? "you" : (byID[$0] ?? "Unknown") }
-        guard names.count > 1 else { return names.first ?? "" }
-        return names.dropLast().joined(separator: ", ") + " and " + names.last!
+        guard !lines.isEmpty else { return general }
+        return (["Failed to measure"] + lines).joined(separator: "\n")
     }
 
     static func failureText(_ reason: DetectionFailureReason?) -> String {
