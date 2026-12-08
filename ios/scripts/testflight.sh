@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Archives the app (Release), uploads it to App Store Connect for TestFlight,
-# and bumps the version and build number in the project.
+# and bumps the build number (and, if asked, the version) in the project.
 #
-#   ios/scripts/testflight.sh               # minor release: 0.1.0 -> 0.1.1
+#   ios/scripts/testflight.sh               # new build, same version: 0.1.0 (3) -> 0.1.0 (4)
+#   ios/scripts/testflight.sh --minor       # minor release: 0.1.0 -> 0.1.1
 #   ios/scripts/testflight.sh --major       # major release: 0.1.0 -> 0.2.0
 #   ios/scripts/testflight.sh --no-upload   # build the .ipa only; changes nothing
 #   ios/scripts/testflight.sh --skip-tests  # skip the ChainCore tests
 #
-# The build number goes up by one every upload (3 -> 4). After a successful
-# upload the new version and build number are written to project.pbxproj:
-# commit that, so the next upload starts from them.
+# The build number goes up by one every upload. A new version needs Beta App
+# Review before external testers get it; more builds of a version usually
+# don't. After a successful upload the new numbers are written to
+# project.pbxproj: commit that, so the next upload starts from them.
 #
 # Needs Xcode signed in to an Apple ID on team 9SLN3MCR92 (Xcode > Settings >
 # Accounts); signing and the upload use that account. Release builds ignore
@@ -20,7 +22,7 @@ set -euo pipefail
 IOS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT_FILE="ChainOfCommand.xcodeproj/project.pbxproj"
 TEAM_ID="9SLN3MCR92"
-RELEASE="minor"
+RELEASE="build"
 UPLOAD=1
 RUN_TESTS=1
 
@@ -30,7 +32,7 @@ while [[ $# -gt 0 ]]; do
     --minor) RELEASE="minor"; shift ;;
     --no-upload) UPLOAD=0; shift ;;
     --skip-tests) RUN_TESTS=0; shift ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -48,14 +50,14 @@ if [[ ! "$OLD_BUILD" =~ ^[0-9]+$ ]] || [[ ! "$OLD_VERSION" =~ ^([0-9]+)\.([0-9]+
 fi
 # (The version check runs last so BASH_REMATCH holds its parts.)
 MAJOR="${BASH_REMATCH[1]}" MINOR="${BASH_REMATCH[2]}" PATCH="${BASH_REMATCH[3]}"
-if [[ $RELEASE == major ]]; then
-  VERSION="${MAJOR}.$((MINOR + 1)).0"
-else
-  VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
-fi
+case "$RELEASE" in
+  major) VERSION="${MAJOR}.$((MINOR + 1)).0" ;;
+  minor) VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
+  *) VERSION="$OLD_VERSION" ;;
+esac
 BUILD_NUMBER=$((OLD_BUILD + 1))
 
-echo "Chain of Command ${OLD_VERSION} (${OLD_BUILD}) -> ${VERSION} (${BUILD_NUMBER}), ${RELEASE} release, from ${BRANCH} @ ${COMMIT}"
+echo "Chain of Command ${OLD_VERSION} (${OLD_BUILD}) -> ${VERSION} (${BUILD_NUMBER}), $([[ $RELEASE == build ]] && echo "new build" || echo "${RELEASE} release"), from ${BRANCH} @ ${COMMIT}"
 
 # What gets built is the working tree, so say so if it isn't what's committed.
 if [[ -n "$(git status --porcelain -- .)" ]]; then
@@ -119,7 +121,7 @@ if [[ $UPLOAD == 1 ]]; then
   echo "Uploaded ${VERSION} (${BUILD_NUMBER}), and set it in ${PROJECT_FILE}. Commit that:"
   echo "  git commit -m \"Release ${VERSION} (${BUILD_NUMBER})\" -- ios/${PROJECT_FILE}"
   echo "App Store Connect processes it for a few minutes, then add it to a group under"
-  echo "TestFlight. External groups need Beta App Review for the first build of a version."
+  echo "TestFlight. External groups need Beta App Review for the first build of a new version."
 else
   echo "Built ${WORK_DIR}/export (not uploaded)."
 fi

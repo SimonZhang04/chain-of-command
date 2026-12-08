@@ -147,12 +147,15 @@ Release builds go to App Store Connect as **Chain of Command** (`com.chainofcomm
 team `9SLN3MCR92`) and connect to the hosted server on Render.
 
 ```sh
-ios/scripts/testflight.sh               # minor release: 0.1.0 -> 0.1.1
+ios/scripts/testflight.sh               # new build, same version: 0.1.0 (3) -> 0.1.0 (4)
+ios/scripts/testflight.sh --minor       # minor release: 0.1.0 -> 0.1.1
 ios/scripts/testflight.sh --major       # major release: 0.1.0 -> 0.2.0
 ios/scripts/testflight.sh --no-upload   # build the .ipa only, to check it; changes nothing
 ```
 
-Every upload bumps the version as above and raises the build number by one (3 → 4). The
+Every upload raises the build number by one; `--minor` and `--major` also bump the
+version. A new version needs Beta App Review before external testers get it, while more
+builds of the same version usually go out without one, so only bump it for a real release. The
 script needs Xcode signed in with an Apple ID on team `9SLN3MCR92` (**Xcode → Settings →
 Accounts**). It builds the working tree, warns if that has uncommitted changes or isn't
 `main`, runs the ChainCore tests, and asks before uploading. After a successful upload it
