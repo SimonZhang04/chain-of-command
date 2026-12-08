@@ -15,6 +15,7 @@ import (
 	"github.com/SimonZhang04/chain-of-command/server/internal/httpserver"
 	"github.com/SimonZhang04/chain-of-command/server/internal/joinlink"
 	"github.com/SimonZhang04/chain-of-command/server/internal/logging"
+	"github.com/SimonZhang04/chain-of-command/server/internal/openrooms"
 	"github.com/SimonZhang04/chain-of-command/server/internal/room"
 	"github.com/SimonZhang04/chain-of-command/server/internal/ws"
 )
@@ -63,6 +64,7 @@ func run() error {
 	wsServer := ws.NewServer(rooms, ws.Options{Logger: logger})
 	wsServer.Register(router)
 	joinlink.Register(router, joinlink.Options{AppIDs: cfg.AppleAppIDList(), DownloadURL: cfg.AppDownloadURL})
+	openrooms.Register(router, rooms)
 
 	err = httpserver.Serve(ctx, ln, router, logger)
 

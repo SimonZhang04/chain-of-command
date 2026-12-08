@@ -7,14 +7,17 @@ struct TitleView: View {
     @State private var viewModel: TitleViewModel
     @Environment(GameSession.self) private var session
     @FocusState private var isUsernameFocused: Bool
-    #if DEBUG
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isShowingDebugSettings = false
+    #if DEBUG
     /// Re-reads the dev server switch after Debug Settings closes.
     @State private var devSwitchRefresh = 0
     #endif
 
     init(session: GameSession) {
-        _viewModel = State(initialValue: TitleViewModel(session: session))
+        _viewModel = State(initialValue: TitleViewModel(session: session, checkOpenRooms: { rooms in
+            try await OpenRoomsCheck.openCodes(of: rooms, serverURL: AppBuild.serverURL)
+        }))
     }
 
     var body: some View {
@@ -24,6 +27,9 @@ struct TitleView: View {
                 title
                 usernameField
                 buttons
+                if !viewModel.isJoinSheetPresented {
+                    ServerWakingNotice(viewModel: viewModel)
+                }
                 if !viewModel.recentRooms.isEmpty {
                     recentRooms
                 }
@@ -37,6 +43,12 @@ struct TitleView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        // Start a sleeping server now, so Host/Join doesn't wait for it, and
+        // find out which recent rooms are still open.
+        .task { await refreshFromServer() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await refreshFromServer() } }
+        }
         // Joining succeeded (or the session changed screen): close the sheet
         // so its inline error handling doesn't outlive this screen.
         .onDisappear { viewModel.isJoinSheetPresented = false }
@@ -49,8 +61,12 @@ struct TitleView: View {
         .sheet(isPresented: $viewModel.isJoinSheetPresented) {
             JoinRoomSheet(viewModel: viewModel)
         }
+        .sheet(isPresented: $isShowingDebugSettings, onDismiss: refreshDevSwitch) { DebugSettingsView() }
+    }
+
+    private func refreshDevSwitch() {
         #if DEBUG
-        .sheet(isPresented: $isShowingDebugSettings, onDismiss: { devSwitchRefresh += 1 }) { DebugSettingsView() }
+        devSwitchRefresh += 1
         #endif
     }
 
@@ -61,10 +77,9 @@ struct TitleView: View {
             .padding(.top, 48)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("root.title")
-            #if DEBUG
-            .onLongPressGesture { isShowingDebugSettings = true }
-            .accessibilityHint("Long-press to open debug settings")
-            #endif
+            // Debug and TestFlight builds only (see `DebugTools`).
+            .onLongPressGesture { if DebugTools.shared.isEnabled { isShowingDebugSettings = true } }
+            .accessibilityHint(DebugTools.shared.isEnabled ? "Long-press to open debug settings" : "")
     }
 
     private var usernameField: some View {
@@ -89,11 +104,18 @@ struct TitleView: View {
         }
     }
 
-    /// Rooms this phone was in recently. Rejoin gets the old seat back if the
-    /// room still has it (a paused game included), or joins its lobby.
+    private func refreshFromServer() async {
+        async let wake: Void = ServerWakeUp.ping(serverURL: AppBuild.serverURL)
+        await viewModel.refreshOpenRooms()
+        await wake
+    }
+
+    /// Rooms this phone was in recently that are still open. Rejoin gets the
+    /// old seat back if the room still has it (a paused game included), or
+    /// joins its lobby under the name used there.
     private var recentRooms: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Recent rooms").font(.headline)
+            Text("Open rooms").font(.headline)
             ForEach(viewModel.recentRooms) { room in
                 RecentRoomRow(
                     room: room,
@@ -141,7 +163,42 @@ struct TitleView: View {
     }
 }
 
-/// One recent room: its code, the name used there, and Rejoin.
+/// "Waking up the server…" with Cancel, shown when host, join or rejoin has
+/// waited a few seconds for the server to answer: a sleeping server takes up
+/// to a minute to start. Quick connects never show it.
+struct ServerWakingNotice: View {
+    let viewModel: TitleViewModel
+    @State private var isShowing = false
+
+    var body: some View {
+        Group {
+            if isShowing {
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Waking up the server… this can take up to a minute.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Cancel", role: .cancel) { viewModel.cancelWaitingForServer() }
+                        .font(.footnote)
+                        .accessibilityIdentifier("title.cancelWaiting")
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("title.serverWaking")
+            }
+        }
+        .task(id: viewModel.isWaitingForServer) {
+            isShowing = false
+            guard viewModel.isWaitingForServer else { return }
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { withAnimation { isShowing = true } }
+        }
+    }
+}
+
+/// One open recent room. Tapping the row rejoins it under the name used there.
 private struct RecentRoomRow: View {
     let room: RecentRoom
     let isRejoining: Bool
@@ -150,33 +207,38 @@ private struct RecentRoomRow: View {
     let forget: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(room.code)
-                    .font(.title3.monospaced().bold())
-                    .accessibilityLabel("Room \(room.code.map(String.init).joined(separator: " "))")
-                Text("as \(room.username) · \(room.lastJoined, format: .relative(presentation: .named))")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button(action: rejoin) {
-                HStack(spacing: 6) {
-                    if isRejoining { ProgressView() }
-                    Text("Rejoin")
+        Button(action: rejoin) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(room.code)
+                        .font(.title3.monospaced().bold())
+                        .foregroundStyle(.primary)
+                    Text("as \(room.username) · \(room.lastJoined, format: .relative(presentation: .named))")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if isRejoining {
+                    ProgressView()
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.bold())
+                        .foregroundStyle(.tertiary)
                 }
             }
-            .buttonStyle(.bordered)
-            .disabled(!canRejoin)
-            .accessibilityIdentifier("title.rejoin.\(room.code)")
+            .padding(12)
+            .contentShape(Rectangle())
         }
-        .padding(12)
+        .buttonStyle(.plain)
+        .disabled(!canRejoin)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
         .contextMenu {
             Button("Remove from list", systemImage: "trash", role: .destructive, action: forget)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Room \(room.code.map(String.init).joined(separator: " ")), as \(room.username)")
+        .accessibilityHint("Rejoins this room")
         .accessibilityAction(named: "Remove from list", forget)
+        .accessibilityIdentifier("title.rejoin.\(room.code)")
     }
 }
 

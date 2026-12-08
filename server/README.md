@@ -59,6 +59,18 @@ With Docker Compose, set them in your shell or in a `.env` file next to
 
 Logs are JSON lines on stdout. Every request is logged except `GET /healthz`.
 
+## Open rooms
+
+`POST /rooms/open` (PROTOCOL.md §12.2) tells the app's home screen which of
+its recent rooms it can still get into: the room exists and either the sent
+session token still holds a seat, or it's a lobby with space. It only answers
+about the codes sent.
+
+```sh
+curl -s localhost:8080/rooms/open -H 'Content-Type: application/json' \
+  -d '{"rooms":[{"code":"KXQT"}]}'          # {"open":[...]}
+```
+
 ## Invite links
 
 The lobby's Share button sends `https://<server>/join/CODE`. On an iPhone with

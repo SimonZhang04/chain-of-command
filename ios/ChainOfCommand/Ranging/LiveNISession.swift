@@ -95,10 +95,10 @@ extension LiveNISession: @preconcurrency NISessionDelegate {
 
 extension RangingServiceFactory {
     /// The ranging backend for this run: simulated in the Simulator or with the
-    /// Debug toggle on, NearbyInteraction otherwise (see `backend(...)`).
+    /// debug toggle on, NearbyInteraction otherwise (see `backend(...)`).
     @MainActor
     static func make(localPlayerID: String, defaults: UserDefaults = .standard) -> any RangingService {
-        switch backend(defaults: defaults, isSimulator: isSimulator, isDebugBuild: AppBuild.isDebug) {
+        switch backend(defaults: defaults, isSimulator: isSimulator, debugToolsEnabled: DebugTools.shared.isEnabled) {
         case .simulated:
             SimulatedRangingService(localPlayerID: localPlayerID)
         case .nearbyInteraction:
@@ -114,7 +114,7 @@ extension RangingServiceFactory {
     /// NearbyInteraction backend is selected and the device has UWB.
     @MainActor
     static func usesNearbyInteraction(defaults: UserDefaults = .standard) -> Bool {
-        backend(defaults: defaults, isSimulator: isSimulator, isDebugBuild: AppBuild.isDebug) == .nearbyInteraction
+        backend(defaults: defaults, isSimulator: isSimulator, debugToolsEnabled: DebugTools.shared.isEnabled) == .nearbyInteraction
             && NISession.deviceCapabilities.supportsPreciseDistanceMeasurement
     }
 
