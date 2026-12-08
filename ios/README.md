@@ -146,13 +146,24 @@ app** button uses the app's URL scheme, `chainofcommand://join/CODE`. Parsing an
 Release builds go to App Store Connect as **Chain of Command** (`com.chainofcommand.game`,
 team `9SLN3MCR92`) and connect to the hosted server on Render.
 
-1. Raise `CURRENT_PROJECT_VERSION` (the build number) in the project: every upload needs
-   a new one. Bump `MARKETING_VERSION` for a new version.
-2. In Xcode, choose **Any iOS Device (arm64)**, then **Product → Archive**.
-3. In the Organizer, **Distribute App → App Store Connect**. Don't pick *TestFlight
-   Internal Only*: those builds can't be used by external testers.
-4. When processing finishes, add the build to a group under the app's **TestFlight** tab.
-   External groups need Beta App Review for the first build of each version.
+```sh
+ios/scripts/testflight.sh               # run the tests, archive, and upload
+ios/scripts/testflight.sh --no-upload   # build the .ipa only, to check it
+```
+
+The script needs Xcode signed in with an Apple ID on team `9SLN3MCR92` (**Xcode →
+Settings → Accounts**). It builds the working tree, warns if that has uncommitted changes
+or isn't `main`, and asks before uploading. The build number is the current time
+(`YYYYMMDDHHMM`), so it always goes up without a commit; pass `--build N` to choose one.
+Bump `MARKETING_VERSION` in the project for a new version. Uploads use the
+*App Store Connect* method, not *TestFlight Internal Only*, so external testers can get them.
+
+When processing finishes (a few minutes), add the build to a group under the app's
+**TestFlight** tab. External groups need Beta App Review for the first build of each version.
+
+To do it by hand instead: in Xcode choose **Any iOS Device (arm64)**, raise
+`CURRENT_PROJECT_VERSION`, then **Product → Archive** and **Distribute App → App Store
+Connect**.
 
 The app icon is a placeholder: replace
 `ChainOfCommand/Assets.xcassets/AppIcon.appiconset/AppIcon.png` (1024×1024, no
