@@ -146,13 +146,29 @@ app** button uses the app's URL scheme, `chainofcommand://join/CODE`. Parsing an
 Release builds go to App Store Connect as **Chain of Command** (`com.chainofcommand.game`,
 team `9SLN3MCR92`) and connect to the hosted server on Render.
 
-1. Raise `CURRENT_PROJECT_VERSION` (the build number) in the project: every upload needs
-   a new one. Bump `MARKETING_VERSION` for a new version.
-2. In Xcode, choose **Any iOS Device (arm64)**, then **Product → Archive**.
-3. In the Organizer, **Distribute App → App Store Connect**. Don't pick *TestFlight
-   Internal Only*: those builds can't be used by external testers.
-4. When processing finishes, add the build to a group under the app's **TestFlight** tab.
-   External groups need Beta App Review for the first build of each version.
+```sh
+ios/scripts/testflight.sh               # new build, same version: 0.1.0 (3) -> 0.1.0 (4)
+ios/scripts/testflight.sh --minor       # minor release: 0.1.0 -> 0.1.1
+ios/scripts/testflight.sh --major       # major release: 0.1.0 -> 0.2.0
+ios/scripts/testflight.sh --no-upload   # build the .ipa only, to check it; changes nothing
+```
+
+Every upload raises the build number by one; `--minor` and `--major` also bump the
+version. A new version needs Beta App Review before external testers get it, while more
+builds of the same version usually go out without one, so only bump it for a real release. The
+script needs Xcode signed in with an Apple ID on team `9SLN3MCR92` (**Xcode → Settings →
+Accounts**). It builds the working tree, warns if that has uncommitted changes or isn't
+`main`, runs the ChainCore tests, and asks before uploading. After a successful upload it
+writes the new version and build number into `project.pbxproj`; commit that, or the next
+upload reuses them and App Store Connect rejects it. Uploads use the *App Store Connect*
+method, not *TestFlight Internal Only*, so external testers can get them.
+
+When processing finishes (a few minutes), add the build to a group under the app's
+**TestFlight** tab. External groups need Beta App Review for the first build of each version.
+
+To do it by hand instead: in Xcode choose **Any iOS Device (arm64)**, raise
+`CURRENT_PROJECT_VERSION`, then **Product → Archive** and **Distribute App → App Store
+Connect**.
 
 The app icon is a placeholder: replace
 `ChainOfCommand/Assets.xcassets/AppIcon.appiconset/AppIcon.png` (1024×1024, no
