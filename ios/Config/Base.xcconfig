@@ -22,6 +22,8 @@ HOSTED_SERVER_URL = wss:/$()/chain-of-command-g8pw.onrender.com/ws
 // game server does). Free personal teams can't use Associated Domains: set
 // CODE_SIGN_ENTITLEMENTS to empty in Local.xcconfig for those.
 JOIN_LINK_HOST = chain-of-command-g8pw.onrender.com
+// Debug sets this to ?mode=developer (see Debug.xcconfig).
+APPLINKS_MODE =
 CODE_SIGN_ENTITLEMENTS = Config/ChainOfCommand.entitlements
 
 IPHONEOS_DEPLOYMENT_TARGET = 17.0

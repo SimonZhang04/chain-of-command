@@ -16,7 +16,9 @@ struct JoinLinkTests {
         for raw in ["https://chain-of-command-g8pw.onrender.com/join/KXQT",
                     "https://chain-of-command-g8pw.onrender.com/join/kxqt",
                     "https://Chain-of-Command-G8PW.onrender.com/join/KXQT/",
-                    "https://chain-of-command-g8pw.onrender.com/join/KXQT?from=share"] {
+                    "https://chain-of-command-g8pw.onrender.com/join/KXQT?from=share",
+                    "chainofcommand://join/KXQT",
+                    "chainofcommand://join/kxqt/"] {
             #expect(link.code(from: URL(string: raw)!) == "KXQT", "\(raw)")
         }
     }
@@ -24,7 +26,10 @@ struct JoinLinkTests {
     @Test("Rejects other hosts, schemes and paths, and invalid codes", arguments: [
         "https://example.com/join/KXQT",
         "http://chain-of-command-g8pw.onrender.com/join/KXQT",
-        "chainofcommand://join/KXQT",
+        "otherapp://join/KXQT",
+        "chainofcommand://room/KXQT",
+        "chainofcommand://join",
+        "chainofcommand://join/KXQO",
         "https://chain-of-command-g8pw.onrender.com/KXQT",
         "https://chain-of-command-g8pw.onrender.com/join",
         "https://chain-of-command-g8pw.onrender.com/join/KXQT/extra",
@@ -72,39 +77,56 @@ struct InviteLinkTests {
         return defaults
     }
 
-    @Test("On the title screen, a link opens the Join sheet with the code filled in; nothing is sent until Join")
-    func opensJoinSheet() async {
+    @Test("On the title screen with a saved name, a link joins the room straight away, without the sheet",
+          arguments: ["https://chain-of-command-g8pw.onrender.com/join/KXQT", "chainofcommand://join/KXQT"])
+    func joinsImmediately(raw: String) async {
         let session = makeSession()
         let vm = TitleViewModel(session: session, defaults: freshDefaults(name: "Bob"))
-        #expect(session.handleOpenURL(link.url(for: "KXQT")))
-        vm.consumeInvite()
+        #expect(session.handleOpenURL(URL(string: raw)!))
+        await vm.consumeInvite()
         #expect(session.pendingInviteCode == nil)
-        #expect(vm.isJoinSheetPresented)
-        #expect(vm.joinCode == "KXQT")
-        #expect(connection.sentMessages.isEmpty)
-
-        await vm.join()
         #expect(connection.sentMessages == [.joinRoom(.init(roomCode: "KXQT", username: "Bob"))])
+        #expect(!vm.isJoinSheetPresented)
+        #expect(vm.isJoining)
     }
 
-    @Test("Without a name yet, the code waits with a hint, and Join Game opens with it")
-    func waitsForName() {
+    @Test("A failed direct join shows as the usual alert, not inline")
+    func directJoinErrorIsAlert() async {
+        let session = makeSession()
+        let vm = TitleViewModel(session: session, defaults: freshDefaults(name: "Bob"))
+        session.handleOpenURL(link.url(for: "KXQT"))
+        await vm.consumeInvite()
+        #expect(!session.inlineErrorRequests.contains(.joinRoom))
+    }
+
+    @Test("Without a name yet, the sheet opens with the code filled in and asks for a name")
+    func asksForName() async {
         let session = makeSession()
         let vm = TitleViewModel(session: session, defaults: freshDefaults())
         session.handleOpenURL(link.url(for: "KXQT"))
-        vm.consumeInvite()
-        #expect(!vm.isJoinSheetPresented)
-        #expect(vm.inviteHint == "Enter your name, then tap Join Game to join KXQT.")
+        await vm.consumeInvite()
+        #expect(vm.isJoinSheetPresented)
+        #expect(vm.joinSheetAsksForName)
+        #expect(vm.joinCode == "KXQT")
+        #expect(connection.sentMessages.isEmpty)
+        #expect(!vm.canSubmitJoin)
 
         vm.username = "Bob"
-        vm.openJoinSheet()
-        #expect(vm.joinCode == "KXQT")
-        #expect(vm.inviteHint == nil)
+        await vm.join()
+        #expect(connection.sentMessages == [.joinRoom(.init(roomCode: "KXQT", username: "Bob"))])
 
-        // Used once: a later Join Game starts empty again.
         vm.isJoinSheetPresented = false
+        #expect(!vm.joinSheetAsksForName)
+    }
+
+    @Test("Join Game opens an empty sheet without the name field")
+    func joinGameWithoutInvite() async {
+        let vm = TitleViewModel(session: makeSession(), defaults: freshDefaults(name: "Bob"))
         vm.openJoinSheet()
+        #expect(vm.isJoinSheetPresented)
+        #expect(!vm.joinSheetAsksForName)
         #expect(vm.joinCode == "")
+        #expect(connection.sentMessages.isEmpty)
     }
 
     @Test("Already in a room: the same room's link does nothing; another room's asks to leave first")

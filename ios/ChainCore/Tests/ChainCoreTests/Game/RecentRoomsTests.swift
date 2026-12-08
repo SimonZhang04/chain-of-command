@@ -107,6 +107,38 @@ struct RecentRoomsSessionTests {
         #expect(store.rooms.isEmpty)
     }
 
+    @Test("Joining a room this phone still holds a seat in takes that seat back, not a new one by name")
+    func joinReclaimsHeldSeat() async {
+        store.record(code: "KXQT", username: "Bob", sessionToken: "secret")
+        let session = makeSession()
+        let defaults = freshDefaults()
+        defaults.set("Bob", forKey: TitleViewModel.lastUsernameKey)
+        let vm = TitleViewModel(session: session, defaults: defaults)
+
+        vm.openJoinSheet()
+        vm.joinCode = "KXQT"
+        await vm.join()
+        #expect(connection.sentMessages == [.resumeSession(.init(sessionToken: "secret"))])
+        #expect(vm.isJoining)
+
+        // An error shows inline in the sheet, like a normal join's.
+        session.handle(.error(.init(code: .roomFull, message: "raw", requestId: nil)))
+        #expect(vm.joinErrorMessage != nil)
+        #expect(session.lastError?.request == .rejoinRoom)
+    }
+
+    @Test("Joining another room by code still joins by name")
+    func joinOtherRoomByName() async {
+        store.record(code: "KXQT", username: "Bob", sessionToken: "secret")
+        let session = makeSession()
+        let defaults = freshDefaults()
+        defaults.set("Bob", forKey: TitleViewModel.lastUsernameKey)
+        let vm = TitleViewModel(session: session, defaults: defaults)
+        vm.joinCode = "MBRZ"
+        await vm.join()
+        #expect(connection.sentMessages == [.joinRoom(.init(roomCode: "MBRZ", username: "Bob"))])
+    }
+
     @Test("Rejoin with a key resumes the seat, even in a started game")
     func rejoinResumes() async {
         store.record(code: "KXQT", username: "Bob", sessionToken: "secret")

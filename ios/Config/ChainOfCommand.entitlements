@@ -3,10 +3,11 @@
 <plist version="1.0">
 <dict>
 	<!-- Invite links (https://$(JOIN_LINK_HOST)/join/CODE) open the app.
-	     The server's /.well-known/apple-app-site-association must list this app. -->
+	     The server's /.well-known/apple-app-site-association must list this app.
+	     Debug builds add ?mode=developer (APPLINKS_MODE) to skip Apple's CDN. -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>applinks:$(JOIN_LINK_HOST)</string>
+		<string>applinks:$(JOIN_LINK_HOST)$(APPLINKS_MODE)</string>
 	</array>
 </dict>
 </plist>

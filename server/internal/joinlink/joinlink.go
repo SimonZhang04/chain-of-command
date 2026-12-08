@@ -2,10 +2,10 @@
 // https://<server>/join/<CODE>.
 //
 // On an iPhone with the app installed, iOS opens those links in the app
-// (a universal link), which fills in the code on the Join sheet. iOS decides
-// that from the apple-app-site-association file served here. Anyone else
-// lands on a small page with the code and, if configured, a link to get the
-// app.
+// (a universal link), which joins the room. iOS decides that from the
+// apple-app-site-association file served here. If iOS opens the page instead
+// (app not installed, or the association not yet verified), its "Open in
+// app" button uses the app's own URL scheme, chainofcommand://join/<CODE>.
 package joinlink
 
 import (
@@ -22,6 +22,9 @@ const AASAPath = "/.well-known/apple-app-site-association"
 
 // JoinPathPrefix is the path of an invite link, before the room code.
 const JoinPathPrefix = "/join/"
+
+// AppURLPrefix opens the app at a room (CFBundleURLTypes in the iOS app).
+const AppURLPrefix = "chainofcommand://join/"
 
 // Options configures the link handlers.
 type Options struct {
@@ -70,8 +73,9 @@ var page = template.Must(template.New("join").Parse(`<!doctype html>
   main { max-width: 420px; margin: 0 auto; }
   .code { font: 700 56px ui-monospace, Menlo, monospace; letter-spacing: 8px; margin: 16px 0; }
   .muted { color: #6c6c70; }
-  a.button { display: inline-block; margin-top: 24px; padding: 14px 28px; border-radius: 12px;
+  a.button { display: block; margin: 24px auto 0; max-width: 280px; padding: 14px 28px; border-radius: 12px;
              background: #0a84ff; color: #fff; text-decoration: none; font-weight: 600; }
+  a.secondary { display: inline-block; margin-top: 16px; color: #0a84ff; text-decoration: none; }
   @media (prefers-color-scheme: dark) { body { background: #000; color: #fff; } .muted { color: #98989d; } }
 </style>
 </head>
@@ -81,8 +85,9 @@ var page = template.Must(template.New("join").Parse(`<!doctype html>
 {{if .Code}}
 <p class="muted">You're invited to join game</p>
 <div class="code">{{.Code}}</div>
-<p>Open the Chain of Command app, tap <strong>Join Game</strong>, and enter this code.</p>
-{{if .DownloadURL}}<a class="button" href="{{.DownloadURL}}">Get the app</a>{{end}}
+<a class="button" href="{{.AppURL}}">Open in app</a>
+{{if .DownloadURL}}<a class="secondary" href="{{.DownloadURL}}">Don't have the app? Get it</a>{{end}}
+<p class="muted">Or open Chain of Command, tap <strong>Join Game</strong>, and enter this code.</p>
 {{else}}
 <p>That link doesn't contain a valid room code.</p>
 {{end}}
@@ -92,7 +97,10 @@ var page = template.Must(template.New("join").Parse(`<!doctype html>
 `))
 
 type pageData struct {
-	Code        string
+	Code string
+	// AppURL is chainofcommand://join/CODE. html/template blocks unknown
+	// URL schemes, so it's marked safe; Code is validated first.
+	AppURL      template.URL
 	DownloadURL string
 }
 
@@ -101,13 +109,14 @@ type pageData struct {
 // reports a missing room when the player tries to join.
 func joinPage(downloadURL string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		code, ok := room.NormalizeCode(c.Param("code"))
-		status := http.StatusOK
-		if !ok {
-			code, status = "", http.StatusNotFound
+		data := pageData{DownloadURL: downloadURL}
+		status := http.StatusNotFound
+		if code, ok := room.NormalizeCode(c.Param("code")); ok {
+			// Safe: a normalized code is exactly four letters from CodeAlphabet.
+			data.Code, data.AppURL, status = code, template.URL(AppURLPrefix+code), http.StatusOK
 		}
 		c.Header("Content-Type", "text/html; charset=utf-8")
 		c.Status(status)
-		_ = page.Execute(c.Writer, pageData{Code: code, DownloadURL: downloadURL})
+		_ = page.Execute(c.Writer, data)
 	}
 }

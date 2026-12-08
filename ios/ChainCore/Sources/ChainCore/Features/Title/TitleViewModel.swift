@@ -25,13 +25,20 @@ public final class TitleViewModel {
     public var isJoinSheetPresented = false {
         didSet {
             if isJoinSheetPresented {
-                session.inlineErrorRequests.insert(.joinRoom)
+                session.inlineErrorRequests.formUnion(Self.joinRequests)
             } else {
-                session.inlineErrorRequests.remove(.joinRoom)
-                if session.lastError?.request == .joinRoom { session.lastError = nil }
+                joinSheetAsksForName = false
+                session.inlineErrorRequests.subtract(Self.joinRequests)
+                if let request = session.lastError?.request, Self.joinRequests.contains(request) {
+                    session.lastError = nil
+                }
             }
         }
     }
+
+    /// Joining by code is a `.joinRoom`, or a `.rejoinRoom` when this phone
+    /// still holds a seat in that room (see `join()`).
+    private static let joinRequests: Set<GameSession.RequestKind> = [.joinRoom, .rejoinRoom]
 
     @ObservationIgnored private let session: GameSession
     @ObservationIgnored private let defaults: UserDefaults
@@ -48,19 +55,15 @@ public final class TitleViewModel {
     public var usernameMessage: String? { UsernameRules.problem(with: username)?.message }
 
     public var isHosting: Bool { session.pendingRequest == .createRoom }
-    /// A room code from an invite link, waiting for the player to enter a
-    /// name (the Join sheet opens with it once they tap Join Game).
-    public private(set) var invitedCode: String?
-
-    /// Shown under the name field while an invite waits for a name.
-    public var inviteHint: String? {
-        guard let invitedCode, !isJoinSheetPresented else { return nil }
-        return "Enter your name, then tap Join Game to join \(invitedCode)."
-    }
+    /// The Join sheet also asks for a name: it was opened by an invite link
+    /// before the player had a valid name.
+    public private(set) var joinSheetAsksForName = false
 
     /// The recent room being rejoined, while that request is in flight.
     public private(set) var rejoiningCode: String?
-    public var isJoining: Bool { session.pendingRequest == .joinRoom }
+    public var isJoining: Bool {
+        session.pendingRequest == .joinRoom || (session.pendingRequest == .rejoinRoom && rejoiningCode == joinCode)
+    }
     public var isBusy: Bool { session.pendingRequest != nil }
 
     /// Host Game and Join Game are enabled only for a valid name and when idle.
@@ -71,7 +74,8 @@ public final class TitleViewModel {
 
     /// A server error for the join request, shown in the sheet.
     public var joinErrorMessage: String? {
-        guard let error = session.lastError, error.request == .joinRoom else { return nil }
+        guard let error = session.lastError, let request = error.request, Self.joinRequests.contains(request)
+        else { return nil }
         return error.message
     }
 
@@ -108,29 +112,45 @@ public final class TitleViewModel {
         await session.host(username: name)
     }
 
-    /// Picks up an invite link's code from the session. With a valid name the
-    /// Join sheet opens with the code filled in (the player still taps Join,
-    /// so a stray link can't put them in a room); otherwise it waits.
-    public func consumeInvite() {
+    /// Picks up an invite link's code from the session. With a valid name it
+    /// joins that room straight away, with no sheet (an error, like "No room
+    /// with that code", shows as the usual alert). Without one it opens the
+    /// Join sheet with the code filled in and a name field to fill.
+    public func consumeInvite() async {
         guard let code = session.pendingInviteCode else { return }
         session.pendingInviteCode = nil
-        invitedCode = code
-        if canStart { openJoinSheet() }
+        joinCode = code
+        session.lastError = nil
+        if UsernameRules.isValid(username) {
+            await join()
+        } else {
+            joinSheetAsksForName = true
+            isJoinSheetPresented = true
+        }
     }
 
+    /// The Join Game button: opens the sheet to type a code.
     public func openJoinSheet() {
         guard canStart else { return }
-        joinCode = invitedCode ?? ""
-        invitedCode = nil
+        joinCode = ""
         session.lastError = nil
         isJoinSheetPresented = true
     }
 
+    /// Joins the room in `joinCode`. If this phone still has a session key
+    /// for that room (the app was closed or reinstalled while in it), it
+    /// takes that seat back instead: joining by name would fail, because the
+    /// server holds the old seat under the same name for a while.
     public func join() async {
         guard canSubmitJoin else { return }
         let name = rememberName()
         session.lastError = nil
-        await session.join(code: joinCode, username: name)
+        if let held = recentRooms.first(where: { $0.code == joinCode && $0.sessionToken != nil }) {
+            rejoiningCode = held.code
+            await session.rejoin(held)
+        } else {
+            await session.join(code: joinCode, username: name)
+        }
     }
 
     /// Clears a shown join error as soon as the player edits the code again.
