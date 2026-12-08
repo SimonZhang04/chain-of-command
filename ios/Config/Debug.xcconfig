@@ -4,6 +4,12 @@
 
 SERVER_URL = ws:/$()/localhost:8080/ws
 
+// Developer mode for invite links: iOS fetches
+// /.well-known/apple-app-site-association straight from JOIN_LINK_HOST instead
+// of Apple's CDN cache, so server changes apply right away. Simulators allow it;
+// phones need Settings > Developer > Associated Domains Development turned on.
+APPLINKS_MODE = ?mode=developer
+
 DEBUG_INFORMATION_FORMAT = dwarf
 ONLY_ACTIVE_ARCH = YES
 ENABLE_TESTABILITY = YES

@@ -195,7 +195,11 @@ struct AppConfigTests {
         let entitlementsData = try Data(contentsOf: RepoPaths.iosDirectory.appending(path: entitlementsPath))
         let entitlements = try #require(
             try PropertyListSerialization.propertyList(from: entitlementsData, format: nil) as? [String: Any])
-        #expect(entitlements["com.apple.developer.associated-domains"] as? [String] == ["applinks:$(JOIN_LINK_HOST)"])
+        #expect(entitlements["com.apple.developer.associated-domains"] as? [String]
+                == ["applinks:$(JOIN_LINK_HOST)$(APPLINKS_MODE)"])
+        // Only Debug skips Apple's CDN; the TestFlight/App Store build must not.
+        #expect(try RepoPaths.xcconfigValue("APPLINKS_MODE", in: "Debug.xcconfig") == "?mode=developer")
+        #expect(try RepoPaths.xcconfigValue("APPLINKS_MODE", in: "Release.xcconfig") == nil)
 
         // The server's apple-app-site-association must name this exact app,
         // or iOS opens the links in Safari instead.
